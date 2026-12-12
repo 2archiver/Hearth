@@ -28,7 +28,7 @@ class VideoDecoder(
 
     fun initialize(sps: ByteArray, pps: ByteArray, width: Int, height: Int) {}
     fun decodeNalUnit(nalUnit: ByteArray, presentationTimeUs: Long = 0L, arrivalNanos: Long = 0L): Boolean = true
-    fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = null
+    internal fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = null
     fun drainOutput() {}
     fun release() {}
 

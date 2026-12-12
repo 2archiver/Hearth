@@ -352,7 +352,7 @@ class VideoDecoder(
     }
 
     /** Latest frame arrival → display measurement, for the periodic mirroring summary. */
-    fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = latencyTracker.snapshot()
+    internal fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = latencyTracker.snapshot()
 
     /** True if [codec] reports FEATURE_LowLatency ("low-latency", API 30+). */
     private fun supportsLowLatency(codec: MediaCodec): Boolean = try {
