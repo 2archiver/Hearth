@@ -92,7 +92,7 @@ APK size is a measured file-size comparison; both ABI filtering and dependency/s
 - Same-media/network baseline versus candidate CPU/heap/frame/first-frame/underrun measurements.
 - In-place installation over the user's actual installed package/certificate.
 
-Previously failing sites such as americafirst.plus are not declared fixed. Unsupported browser blobs, denied credentials, protected sources and absent shared media URLs remain source-dependent limitations.
+Previously failing sites are not declared fixed. Unsupported browser blobs, denied credentials, protected sources and absent shared media URLs remain source-dependent limitations.
 
 ## Shipping decision
 

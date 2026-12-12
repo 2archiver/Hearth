@@ -26,7 +26,9 @@ Mirror your Apple screen, share photos and play system audio on your TV.
 Free, open source, ad-free and built for your remote.
 
 - **Screen mirroring:** bring your iPhone, iPad or Mac display to Google TV or Android TV.
+- **Low-latency mirroring:** decoded frames go straight to the screen, with the TV's decoder and Wi-Fi asked for their low-latency modes.
 - **Video casting:** play supported videos from Safari, YouTube and Rumble through AirPlay.
+- **Mirror-to-video handoff:** while you mirror Safari or Brave, start a video on the page and iOS hands that video to Hearth over AirPlay. Hearth switches from the mirrored screen to the video itself in full quality, so you don't have to find a separate AirPlay button.
 - **Music casting:** listen to Spotify through AirPlay while Hearth stays connected.
 - **TV controls:** navigate Hearth with your TV remote and update from the app.
 

@@ -62,11 +62,13 @@ import kotlinx.coroutines.channels.Channel
  *   ACTION_RESTART — stops then starts all receivers (service keeps running)
  */
 class PhairPlayService : Service() {
-    @Volatile private var nextPlaybackProfile = com.phairplay.settings.PlaybackProfile.LEGACY
 
 
     // Binder for Activity binding (returns this service directly)
     private val binder = LocalBinder()
+
+    /** 4.0: Wi-Fi power-save off while a cast is connected (no effect on Ethernet). */
+    private val castWifiLock by lazy { LowLatencyWifiLock(applicationContext) }
 
     private sealed interface ReceiverLifecycleCommand {
         val ticket: Long
@@ -230,7 +232,6 @@ class PhairPlayService : Service() {
         updateSettingsJob = serviceScope.launch {
             var previous: Triple<Boolean, Boolean, Boolean>? = null
             settingsRepository.settingsFlow.collect { settings ->
-                nextPlaybackProfile = settings.playbackProfile
                 // Mirror the debug-overlay toggle into the shared stats bus as it changes.
                 //
                 // WHY HERE: Settings saves this one without restarting the receivers (it is a
@@ -564,7 +565,6 @@ class PhairPlayService : Service() {
         Logger.i("AirPlay mirror advertised at ${mirror.label} (${mirror.width}x${mirror.height}) — " +
                  "panel ${panel.first}x${panel.second}, H.264 ceiling ${decode.first}x${decode.second}")
 
-        nextPlaybackProfile = settings.playbackProfile
         val callbackTicket = receiverCallbackGate.next()
         lateinit var receiver: AirPlayReceiver
         receiver = AirPlayReceiver(
@@ -574,7 +574,6 @@ class PhairPlayService : Service() {
             mirrorHeight = mirror.height,
             mirrorResolutionForSession = mirrorResolutionForSession,
             audioEnabled = settings.mirrorAudioEnabled,
-            playbackProfileForSession = { nextPlaybackProfile },
             // Delegate to the current provider at call time — captures the field, not a fixed value.
             videoSurfaceProvider = { videoSurfaceProvider?.invoke() },
             onSenderNameChanged = { name ->
@@ -675,6 +674,7 @@ class PhairPlayService : Service() {
                             _photoFrame.value = null
                             _activeConnection.value = ActiveConnection(pendingSenderName.get(), Protocol.AIRPLAY)
                             beginStatsSession(com.phairplay.airplay.StreamStats.SOURCE_AIRPLAY)
+                            castWifiLock.acquire()
                             updateNotification(
                                 isRunning = true,
                                 streamingSenderName = pendingSenderName.get(),
@@ -692,6 +692,7 @@ class PhairPlayService : Service() {
                             }
                             _activeConnection.value = null
                             endStatsSession(com.phairplay.airplay.StreamStats.SOURCE_AIRPLAY)
+                            castWifiLock.release()
                             updateNotification(
                                 isRunning = state != ProtocolState.DISABLED && state != ProtocolState.ERROR,
                             )
@@ -819,6 +820,7 @@ class PhairPlayService : Service() {
             "Receiver shutdown requested (${reason.traceLabel})",
             kind = com.phairplay.airplay.AirPlayTrace.Kind.LIFECYCLE,
         )
+        castWifiLock.release()
         val receiver = airPlayReceiver
         airPlayReceiver = null // Ignore any callback still queued by this receiver before tearing it down.
         airPlayReceiverCallbackTicket = 0L

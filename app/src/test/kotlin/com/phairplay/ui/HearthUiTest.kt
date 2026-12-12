@@ -173,10 +173,6 @@ class HearthUiTest {
             R.id.header_updates to "Updates", R.id.header_about to "About")
         headers.forEach { (id, title) -> root.label(id, title) }
         root.label(R.id.text_display_name_value, "Living Room")
-        root.findViewById<View>(R.id.row_playback_profile).apply {
-            label(R.id.text_action_row_label, "Playback profile")
-            label(R.id.text_action_row_subtitle, "Applies to the next mirroring session. Experimental profiles need device testing.")
-        }
         val rows = mapOf(
             R.id.row_force_high_res to Pair("Higher resolution", "Use up to 4K when your TV and decoder support it."),
             R.id.row_airplay to Pair("AirPlay & Apple Casting", "Receive music, photos, videos and screen mirroring."),

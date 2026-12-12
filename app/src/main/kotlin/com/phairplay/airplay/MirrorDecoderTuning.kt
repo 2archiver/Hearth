@@ -18,16 +18,38 @@ package com.phairplay.airplay
 internal object MirrorDecoderTuning {
 
     /** One configure() attempt. Steps are ordered from most to least aggressive. */
-    enum class ConfigStep(val lowLatency: Boolean, val realtimePriority: Boolean, val label: String) {
+    enum class ConfigStep(
+        val lowLatency: Boolean,
+        val realtimePriority: Boolean,
+        val raisedOperatingRate: Boolean,
+        val label: String,
+    ) {
+        /** 4.0: low-latency key + realtime priority + raised operating rate. */
+        LOW_LATENCY_REALTIME_FAST(lowLatency = true, realtimePriority = true, raisedOperatingRate = true,
+            label = "low-latency + fast rate"),
+
         /** Android 11+ `low-latency` key (only when the codec advertises the feature) + realtime priority. */
-        LOW_LATENCY_REALTIME(lowLatency = true, realtimePriority = true, label = "low-latency"),
+        LOW_LATENCY_REALTIME(lowLatency = true, realtimePriority = true, raisedOperatingRate = false,
+            label = "low-latency"),
+
+        /** 4.0: realtime priority + raised operating rate, for decoders without the low-latency key. */
+        REALTIME_FAST(lowLatency = false, realtimePriority = true, raisedOperatingRate = true,
+            label = "realtime + fast rate"),
 
         /** Realtime decoder priority (`priority` = 0) without the low-latency key. */
-        REALTIME(lowLatency = false, realtimePriority = true, label = "realtime priority"),
+        REALTIME(lowLatency = false, realtimePriority = true, raisedOperatingRate = false,
+            label = "realtime priority"),
 
         /** The 3.8 keys, with only the 3.9 picture-sized input buffer. */
-        ORIGINAL(lowLatency = false, realtimePriority = false, label = "standard"),
+        ORIGINAL(lowLatency = false, realtimePriority = false, raisedOperatingRate = false, label = "standard"),
     }
+
+    /**
+     * 4.0: KEY_OPERATING_RATE hint for mirroring. Twice the usual 60 fps mirror rate asks the
+     * decoder to finish each frame in well under one frame interval. Decoders treat it as a hint;
+     * one that rejects it at configure() falls back to the next step without the key.
+     */
+    const val OPERATING_RATE_FPS = 120
 
     /** Android 11 (API 30) introduced MediaFormat.KEY_LOW_LATENCY and FEATURE_LowLatency. */
     const val LOW_LATENCY_MIN_API = 30
@@ -41,14 +63,19 @@ internal object MirrorDecoderTuning {
     /**
      * The configure() attempts for one decoder.
      *
-     * Disabled (every profile except Low-latency decoder) returns only [ConfigStep.ORIGINAL], so
-     * the default path keeps the 3.8 keys. The low-latency key is only tried when the
-     * platform has it and the codec itself reports support; it is never forced on a decoder.
+     * Disabled (the legacy RTSP video path) returns only [ConfigStep.ORIGINAL], so that path keeps
+     * the 3.8 keys. AirPlay mirroring always enables the ladder (4.0). The low-latency key is only
+     * tried when the platform has it and the codec itself reports support; it is never forced on a
+     * decoder. Each step drops one optional key so a refusal only costs that key.
      */
     fun configSteps(enabled: Boolean, apiLevel: Int, supportsLowLatency: Boolean): List<ConfigStep> {
         if (!enabled) return listOf(ConfigStep.ORIGINAL)
         return buildList {
-            if (apiLevel >= LOW_LATENCY_MIN_API && supportsLowLatency) add(ConfigStep.LOW_LATENCY_REALTIME)
+            if (apiLevel >= LOW_LATENCY_MIN_API && supportsLowLatency) {
+                add(ConfigStep.LOW_LATENCY_REALTIME_FAST)
+                add(ConfigStep.LOW_LATENCY_REALTIME)
+            }
+            add(ConfigStep.REALTIME_FAST)
             add(ConfigStep.REALTIME)
             add(ConfigStep.ORIGINAL)
         }

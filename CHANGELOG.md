@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.0] — low latency is now the only mirroring mode (device testing pending)
+
+### What changed
+
+- Mirroring always uses the low-latency path that was the opt-in **Low-latency decoder** profile in 3.9. Every decoded frame goes to the screen as soon as it is ready.
+- Removed **Playback profile** from Settings. The Responsive, Balanced and Stable buffer profiles added delay on purpose and are gone. A saved choice from 3.9 is cleared automatically, so nothing needs changing after you update.
+- The mirroring decoder now also asks the TV to run its decoder faster than the stream needs, so each frame finishes sooner. If the TV refuses, Hearth drops that request and keeps the 3.9 low-latency settings, then the plain settings as a last resort.
+- While something is cast, Hearth asks Android to keep the TV's Wi-Fi out of power-saving mode. This can make frame arrival more even on Wi-Fi. It has no effect on Ethernet.
+- Hearth now measures its own share of mirroring delay: the time from a complete frame arriving off the network to that frame being shown. It appears as **LATENCY** in the detailed diagnostics and in the activity log every 30 seconds. It does not include the phone's encoder, Wi-Fi or the TV panel, so it is not the full end-to-end delay.
+- The activity log now names the TV's decoder and which low-latency settings it accepted.
+- Video casting, including the switch from screen mirroring to direct video when you play a video in Safari or Brave, is unchanged.
+
+### Before you install
+
+- **None of these changes has been tested on a TV yet.** Automated checks passed, but no latency improvement has been measured. If mirroring gets worse, reinstall 3.9 and send a log. A 4.0 log taken after a few minutes of mirroring includes **LATENCY** lines that show what your TV achieves.
+- **Leftward landscape rotation can still appear upside down.** This known issue is unchanged.
+- Install over your existing Hearth app to keep settings. This is the same **ARMv7 (32-bit)** Google TV build for Android TV 10 or newer, with the same package and signing certificate. 4.0 adds the Wake lock permission, which Android needs for the Wi-Fi low-latency mode.
+
 ## [3.9] — smoother mirroring and faster video start (device testing pending)
 
 ### What changed

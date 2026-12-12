@@ -96,12 +96,14 @@ object StreamStats {
     /** Encoded cadence taken from the sender's presentation timestamps; 0.0 = unknown. */
     @Volatile var sourceFps: Double = 0.0
 
-    /** Scheduled (timestamp-paced) presentations, used by Stable FPS. */
-    @Volatile var videoPresentationScheduled = 0L
-
-    /** Decoded frames discarded as stale by Stable FPS pacing. */
-    @Volatile var videoPresentationDropped = 0L
-    @Volatile var mirrorStableFpsEnabled = false
+    /**
+     * 4.0: Hearth's own share of mirroring delay, from a complete encoded frame arriving off the
+     * network to MediaCodec reporting that frame rendered (see MirrorLatencyTracker). Not
+     * end-to-end: the phone's encoder, Wi-Fi and the panel are outside it. 0 samples = unmeasured.
+     */
+    @Volatile var receiverLatencySamples = 0
+    @Volatile var receiverLatencyP50Ms: Double = 0.0
+    @Volatile var receiverLatencyP95Ms: Double = 0.0
     @Volatile var mirrorTimestampSource = "unknown"
     @Volatile var mirrorTimestampDiscontinuities = 0L
 
@@ -196,9 +198,9 @@ object StreamStats {
         sourceFps = 0.0
         decoderName = ""
 
-        videoPresentationScheduled = 0L
-        videoPresentationDropped = 0L
-        mirrorStableFpsEnabled = false
+        receiverLatencySamples = 0
+        receiverLatencyP50Ms = 0.0
+        receiverLatencyP95Ms = 0.0
         mirrorTimestampSource = "unknown"
         mirrorTimestampDiscontinuities = 0L
 
@@ -379,17 +381,14 @@ object StreamStats {
         if (discontinuity) mirrorTimestampDiscontinuities++
     }
 
-    fun noteMirrorPresentationScheduled() {
-        videoPresentationScheduled++
+    fun noteReceiverLatency(samples: Int, p50Millis: Double, p95Millis: Double) {
+        receiverLatencyP50Ms = p50Millis
+        receiverLatencyP95Ms = p95Millis
+        receiverLatencySamples = samples
     }
 
-    /** Stale decoded presentation drops do not corrupt the encoded H.264 reference chain. */
-    fun noteMirrorPresentationDropped() {
-        videoPresentationDropped++
-    }
-
-    fun configureMirrorPacing(enabled: Boolean, width: Int, height: Int) {
-        mirrorStableFpsEnabled = enabled
+    /** 4.0: mirroring always renders decoded frames immediately; only the size is published. */
+    fun configureMirror(width: Int, height: Int) {
         if (width > 0 && height > 0) videoRes = "${width}x${height}"
     }
 
@@ -454,16 +453,22 @@ object StreamStats {
             if (sourceFps > 0.0) "${fps(sourceFps)} (sender PTS)" else "N/A (sender PTS not read yet)"
         ).append('\n')
         text.append("DROPS   ").append(videoFramesDropped).append(" encoded · ")
-            .append(videoPresentationDropped).append(" stale · ").append(videoDropPct).append("%\n")
+            .append(videoDropPct).append("%\n")
         text.append("VIDEO   ").append(videoRes.ifEmpty { "N/A" })
         if (decoderName.isNotEmpty()) text.append("  ").append(decoderName)
         text.append('\n')
         text.append("RX      ").append(megabits(rxBitrateKbps)).append("  · ")
             .append(rxPayloadsPerSec).append(" pkt/s · q").append(videoQueue)
             .append('/').append(videoQueueBytes / 1024).append(" KiB\n")
-        text.append("PACE    stable ").append(if (mirrorStableFpsEnabled) "on" else "off")
+        text.append("LATENCY ").append(
+            if (receiverLatencySamples > 0) {
+                "${ms(receiverLatencyP50Ms)} / ${ms(receiverLatencyP95Ms)} ms p50/p95 frame arrival → display"
+            } else {
+                "N/A (no rendered mirror frame measured yet)"
+            }
+        ).append('\n')
+        text.append("PACE    low latency")
             .append(" · pts ").append(mirrorTimestampSource)
-            .append(" · scheduled ").append(videoPresentationScheduled)
             .append(" · resets ").append(mirrorTimestampDiscontinuities)
             .append(" · idr ").append(if (videoAwaitingIdr) "wait" else "ready")
             .append('\n')

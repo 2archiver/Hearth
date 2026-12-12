@@ -9,7 +9,6 @@ import com.phairplay.diagnostics.ActivityLog
 import com.phairplay.diagnostics.Severity
 import com.phairplay.util.Logger
 import com.phairplay.util.ThreadPriority
-import com.phairplay.settings.PlaybackProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,7 +35,6 @@ class MirrorStreamServer(
     private val surfaceProvider: () -> Surface?,
     private val width: Int = 1920,
     private val height: Int = 1080,
-    private val playbackProfile: PlaybackProfile = PlaybackProfile.LEGACY,
 ) {
     @Volatile private var cipher = MirrorCrypto.streamCipher(aesKey, ecdhSecret, streamConnectionId)
     private val serverSocket = ServerSocket(0) // OS-assigned free port
@@ -78,7 +76,7 @@ class MirrorStreamServer(
 
     fun start(scope: CoroutineScope) {
         running = true
-        StreamStats.configureMirrorPacing(playbackProfile.bufferMillis != null, width, height)
+        StreamStats.configureMirror(width, height)
         publishQueueStats()
         // 3.9: both loops block for the whole session; run them at display priority.
         scope.launch(Dispatchers.IO) { ThreadPriority.withPriority(ThreadPriority.DISPLAY) { runReader() } }
@@ -329,7 +327,19 @@ class MirrorStreamServer(
                 "overflows=${StreamStats.videoQueueOverflows} awaitingIDR=${StreamStats.videoAwaitingIdr} " +
                 "presented=${StreamStats.presentedFrames}",
         )
+        // 4.0: Hearth's own share of the delay, so a shared activity log shows what low latency
+        // achieved on this TV. Network and phone encoder time are not included.
+        decoder?.latencySnapshot()?.let { latency ->
+            AirPlayTrace.record(
+                "Mirroring latency ($reason): frame arrival → display p50=${oneDecimal(latency.p50Millis)}ms " +
+                    "p95=${oneDecimal(latency.p95Millis)}ms max=${oneDecimal(latency.maxMillis)}ms " +
+                    "over the last ${latency.samples} frames (receiver only; excludes phone and Wi-Fi)",
+                subsystem = "decoder",
+            )
+        }
     }
+
+    private fun oneDecimal(value: Double): String = String.format(java.util.Locale.US, "%.1f", value)
 
     private fun requireRecoveryPoint() {
         val before = frameQueue.snapshot().droppedFrames
@@ -412,17 +422,14 @@ class MirrorStreamServer(
         }
         lastDecoderConfig = MirrorCodecConfig(config.sps.copyOf(), config.pps.copyOf())
         val startCode = MirrorCrypto.START_CODE
-        val origin = timestampMapper.presentationOriginNanos
+        // 4.0: mirroring always uses the low-latency decoder ladder and immediate presentation.
         decoder = VideoDecoder(
             outputSurface = surface,
-            mirrorPresentationOriginNanos = origin,
-            stableMirrorPacing = playbackProfile.bufferMillis != null,
-            playoutBufferNanos = (playbackProfile.bufferMillis ?: 60L) * 1_000_000L,
-            lowLatencyDecoder = playbackProfile.lowLatencyDecoder,
+            lowLatencyDecoder = true,
         ).also {
             it.initialize(startCode + config.sps, startCode + config.pps, width, height)
         }
-        StreamStats.configureMirrorPacing(playbackProfile.bufferMillis != null, width, height)
+        StreamStats.configureMirror(width, height)
         StreamStats.videoDecoderReady = true
         Logger.i("Mirror decoder rebuilt for surface (SPS=${config.sps.size}B PPS=${config.pps.size}B)")
         // Initial setup and planned orientation changes are normal lifecycle events.
@@ -485,7 +492,7 @@ class MirrorStreamServer(
                 details = "immediate presentation",
             )
         }
-        val accepted = currentDecoder.decodeNalUnit(frame.annexB, frame.presentationTimeUs)
+        val accepted = currentDecoder.decodeNalUnit(frame.annexB, frame.presentationTimeUs, frame.arrivalNanos)
         if (!accepted) {
             StreamStats.noteVideoPayloadDropped()
             requireRecoveryPoint()

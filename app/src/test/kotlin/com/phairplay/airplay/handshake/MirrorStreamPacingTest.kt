@@ -115,27 +115,6 @@ class MirrorStreamPacingTest {
         assertEquals(0, queue.snapshot().frames)
     }
 
-    @Test
-    fun `presentation policy only schedules within a small validated lead and drops stale output`() {
-        val now = 1_000_000_000L
-        assertEquals(
-            MirrorPresentationAction.SCHEDULE,
-            MirrorPresentationPolicy.decide(true, now + 20_000_000L, now).action,
-        )
-        assertEquals(
-            MirrorPresentationAction.RENDER_NOW,
-            MirrorPresentationPolicy.decide(true, now + 500_000_000L, now).action,
-        )
-        assertEquals(
-            MirrorPresentationAction.DROP_STALE,
-            MirrorPresentationPolicy.decide(true, now - 150_000_000L, now).action,
-        )
-        assertEquals(
-            MirrorPresentationAction.RENDER_NOW,
-            MirrorPresentationPolicy.decide(false, now - 5_000_000_000L, now).action,
-        )
-    }
-
     private fun config() = MirrorCodecConfig(byteArrayOf(0x67), byteArrayOf(0x68))
 
     private fun frame(

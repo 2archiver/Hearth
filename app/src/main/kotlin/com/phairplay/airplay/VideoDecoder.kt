@@ -6,9 +6,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
-import com.phairplay.airplay.handshake.MirrorPlayoutClock
-import com.phairplay.airplay.handshake.MirrorPresentationAction
-import com.phairplay.airplay.handshake.MirrorPresentationPolicy
 import com.phairplay.diagnostics.ActivityLog
 import com.phairplay.diagnostics.Severity
 import com.phairplay.util.Logger
@@ -41,14 +38,10 @@ private const val PENDING_OUTPUT_WINDOW_NANOS = 100_000_000L
 
 class VideoDecoder(
     private val outputSurface: Surface,
-    /** Enabled only for AirPlay mirroring; legacy media and ExoPlayer are never paced here. */
-    private val stableMirrorPacing: Boolean = false,
-    playoutBufferNanos: Long = MirrorPlayoutClock.BUFFER_NANOS,
-    /** Monotonic origin produced by MirrorTimestampMapper, or null before the first frame. */
-    private val mirrorPresentationOriginNanos: Long? = null,
     /**
-     * 3.9: try the Android low-latency key and realtime codec priority before the 3.8 format.
-     * Only the experimental "Low-latency decoder" playback profile enables it.
+     * Try the low-latency configuration ladder (Android low-latency key where advertised,
+     * realtime priority, raised operating rate) before the plain 3.8 format. 4.0: AirPlay
+     * mirroring always enables it; the legacy RTSP video path keeps the plain format.
      */
     private val lowLatencyDecoder: Boolean = false,
 ) {
@@ -56,10 +49,8 @@ class VideoDecoder(
     // The underlying hardware decoder — null until initialize() is called
     @Volatile private var mediaCodec: MediaCodec? = null
     private var frameCallbackThread: HandlerThread? = null
-    private val playoutClock = MirrorPlayoutClock(
-        bufferNanos = playoutBufferNanos,
-        maximumLeadNanos = 150_000_000L,
-    )
+    // 4.0: frame arrival → rendered, measured only when the caller passes arrival times.
+    private val latencyTracker = MirrorLatencyTracker()
     private val outputBufferInfo = MediaCodec.BufferInfo()
     private var inputLossReported = false
 
@@ -138,8 +129,15 @@ class VideoDecoder(
         // Count actual Surface presentations, not release calls (which may be batched or dropped).
         val callbacks = HandlerThread("HearthFrameStats").also { it.start() }
         frameCallbackThread = callbacks
-        codec.setOnFrameRenderedListener({ activeCodec, _, renderNanos ->
-            if (mediaCodec === activeCodec) StreamStats.noteFramePresented(renderNanos)
+        codec.setOnFrameRenderedListener({ activeCodec, presentationTimeUs, renderNanos ->
+            if (mediaCodec === activeCodec) {
+                StreamStats.noteFramePresented(renderNanos)
+                if (latencyTracker.noteRendered(presentationTimeUs, renderNanos) != null &&
+                    latencyTracker.matchedCount % LATENCY_PUBLISH_EVERY == 0L
+                ) {
+                    publishLatency()
+                }
+            }
         }, Handler(callbacks.looper))
         codec.start()
 
@@ -163,8 +161,10 @@ class VideoDecoder(
      *
      * @param nalUnit The raw NAL unit bytes (without the RTP header).
      * @param presentationTimeUs Presentation timestamp in microseconds (for A/V sync).
+     * @param arrivalNanos System.nanoTime() when the complete frame arrived, or 0 when unknown.
+     *   Used only to measure Hearth's own frame arrival → display latency.
      */
-    fun decodeNalUnit(nalUnit: ByteArray, presentationTimeUs: Long): Boolean {
+    fun decodeNalUnit(nalUnit: ByteArray, presentationTimeUs: Long, arrivalNanos: Long = 0L): Boolean {
         val codec = mediaCodec ?: run {
             Logger.w("decodeNalUnit() called but decoder not initialized")
             return false
@@ -172,8 +172,7 @@ class VideoDecoder(
         if (nalUnit.isEmpty()) return false
 
         return try {
-            // Drain completed outputs first so the decoder can accept another input. In Stable FPS
-            // mode, only decoded presentation is paced, using the validated sender/arrival mapping.
+            // Drain completed outputs first so the decoder can accept another input.
             releaseOutputBuffers(codec)
 
             val inputBufferIndex = DecoderInputPump.acquire(
@@ -202,6 +201,7 @@ class VideoDecoder(
                     return false
                 }
                 inputBuffer.put(nalUnit)
+                latencyTracker.noteQueued(presentationTimeUs, arrivalNanos)
                 codec.queueInputBuffer(
                     inputBufferIndex,
                     0,
@@ -266,37 +266,9 @@ class VideoDecoder(
                 publishOutputSize(codec.outputFormat)
             } else {
                 releasedOutputs++
-                val originNanos = mirrorPresentationOriginNanos
-                if (!stableMirrorPacing || originNanos == null) {
-                    // Existing mirroring and legacy video render immediately unless Stable FPS was
-                    // latched at this mirror session's start.
-                    codec.releaseOutputBuffer(outputBufferIndex, true)
-                } else {
-                    val nowNanos = System.nanoTime()
-                    val targetNanos = playoutClock.targetTimeNanos(bufferInfo.presentationTimeUs, nowNanos)
-                    // Opt-in pacing bounds future timestamps in the clock, then lets the Surface
-                    // schedule output. Never park the codec's sole input/output owner.
-                    val decision = MirrorPresentationPolicy.decide(
-                        enabled = true,
-                        targetTimeNanos = targetNanos,
-                        nowNanos = nowNanos,
-                        maxLeadNanos = 150_000_000L,
-                        maxLatenessNanos = 45_000_000L,
-                    )
-                    when (decision.action) {
-                        MirrorPresentationAction.DROP_STALE -> {
-                            codec.releaseOutputBuffer(outputBufferIndex, false)
-                            StreamStats.noteMirrorPresentationDropped()
-                        }
-                        MirrorPresentationAction.SCHEDULE -> {
-                            codec.releaseOutputBuffer(outputBufferIndex, decision.renderTimeNanos ?: targetNanos)
-                            StreamStats.noteMirrorPresentationScheduled()
-                        }
-                        MirrorPresentationAction.RENDER_NOW -> {
-                            codec.releaseOutputBuffer(outputBufferIndex, true)
-                        }
-                    }
-                }
+                // 4.0: every decoded frame is shown as soon as it is ready. The 3.9 Stable FPS
+                // playout buffer (Responsive/Balanced/Stable) added delay and has been removed.
+                codec.releaseOutputBuffer(outputBufferIndex, true)
             }
             outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, 0)
         }
@@ -305,10 +277,11 @@ class VideoDecoder(
     /**
      * Creates and configures the AVC decoder, trying the steps from [MirrorDecoderTuning].
      *
-     * WHY: with the default profile there is exactly one step, the unchanged 3.8 format. With the
-     * experimental low-latency profile, each optional key is tried first and dropped if configure()
-     * rejects it, ending with the 3.8 format, so a decoder that refuses the keys still starts.
-     * Vendor-specific keys are deliberately not used.
+     * WHY: without [lowLatencyDecoder] there is exactly one step, the unchanged 3.8 format. With
+     * it (AirPlay mirroring), optional keys are tried first and dropped if configure() rejects
+     * them, ending with the 3.8 format, so a decoder that refuses the keys still starts.
+     * Vendor-specific keys are deliberately not used: an unknown key is usually ignored rather
+     * than rejected, so a wrong one could not be detected and undone here.
      */
     private fun createConfiguredCodec(
         spsBytes: ByteArray,
@@ -334,6 +307,11 @@ class VideoDecoder(
                 // Resolution changes are handled by recreating the decoder in MirrorStreamServer.
                 if (step.lowLatency) setInteger(MirrorDecoderTuning.LOW_LATENCY_KEY, 1)
                 if (step.realtimePriority) setInteger(MediaFormat.KEY_PRIORITY, 0)
+                // 4.0: ask the decoder to run as if frames came at twice the usual mirroring rate,
+                // which lets it finish each frame sooner instead of pacing itself to 60 fps.
+                if (step.raisedOperatingRate) {
+                    setInteger(MediaFormat.KEY_OPERATING_RATE, MirrorDecoderTuning.OPERATING_RATE_FPS)
+                }
             }
             try {
                 codec.configure(format, outputSurface, null, 0)
@@ -342,7 +320,11 @@ class VideoDecoder(
                 StreamStats.decoderName = describeCodec(codec) +
                     if (lowLatencyDecoder) " · ${step.label}" else ""
                 if (lowLatencyDecoder) {
-                    AirPlayTrace.record("Mirroring: decoder configured with ${step.label}", subsystem = "decoder")
+                    AirPlayTrace.record(
+                        "Mirroring: decoder ${describeCodec(codec)} configured with ${step.label} " +
+                            "(low-latency key ${if (supportsLowLatency) "advertised" else "not advertised"})",
+                        subsystem = "decoder",
+                    )
                 }
                 return codec
             } catch (error: Exception) {
@@ -363,6 +345,14 @@ class VideoDecoder(
         }
         error("No decoder configuration step")
     }
+
+    private fun publishLatency() {
+        val snapshot = latencyTracker.snapshot() ?: return
+        StreamStats.noteReceiverLatency(snapshot.samples, snapshot.p50Millis, snapshot.p95Millis)
+    }
+
+    /** Latest frame arrival → display measurement, for the periodic mirroring summary. */
+    fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = latencyTracker.snapshot()
 
     /** True if [codec] reports FEATURE_LowLatency ("low-latency", API 30+). */
     private fun supportsLowLatency(codec: MediaCodec): Boolean = try {
@@ -433,6 +423,9 @@ class VideoDecoder(
     private fun isPlausibleSize(w: Int, h: Int): Boolean = w in 64..8192 && h in 64..8192
 
     companion object {
+        /** Publish the arrival → display percentiles to the overlay every 30 matched frames. */
+        private const val LATENCY_PUBLISH_EVERY = 30L
+
         // How long to wait for an input buffer before dropping (microseconds).
         // 100ms — generous enough that the decoder rarely has to drop a NAL unit (which would
         // corrupt the stream), while still bounding stall if the codec is truly wedged.

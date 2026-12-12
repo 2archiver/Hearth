@@ -6,20 +6,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MirrorDecoderTuningTest {
-    @Test fun `default profile keeps one plain configure attempt`() {
+    @Test fun `legacy video path keeps one plain configure attempt`() {
         assertEquals(listOf(ConfigStep.ORIGINAL),
             MirrorDecoderTuning.configSteps(enabled = false, apiLevel = 34, supportsLowLatency = true))
     }
 
-    @Test fun `opt-in ladder always ends on the plain configure`() {
-        assertEquals(listOf(ConfigStep.LOW_LATENCY_REALTIME, ConfigStep.REALTIME, ConfigStep.ORIGINAL),
+    @Test fun `mirroring ladder always ends on the plain configure`() {
+        assertEquals(listOf(ConfigStep.LOW_LATENCY_REALTIME_FAST, ConfigStep.LOW_LATENCY_REALTIME,
+            ConfigStep.REALTIME_FAST, ConfigStep.REALTIME, ConfigStep.ORIGINAL),
             MirrorDecoderTuning.configSteps(enabled = true, apiLevel = 30, supportsLowLatency = true))
-        assertEquals(listOf(ConfigStep.REALTIME, ConfigStep.ORIGINAL),
+        assertEquals(listOf(ConfigStep.REALTIME_FAST, ConfigStep.REALTIME, ConfigStep.ORIGINAL),
             MirrorDecoderTuning.configSteps(enabled = true, apiLevel = 29, supportsLowLatency = true))
-        assertEquals(listOf(ConfigStep.REALTIME, ConfigStep.ORIGINAL),
+        assertEquals(listOf(ConfigStep.REALTIME_FAST, ConfigStep.REALTIME, ConfigStep.ORIGINAL),
             MirrorDecoderTuning.configSteps(enabled = true, apiLevel = 34, supportsLowLatency = false))
         val original = ConfigStep.ORIGINAL
-        assertTrue(!original.lowLatency && !original.realtimePriority)
+        assertTrue(!original.lowLatency && !original.realtimePriority && !original.raisedOperatingRate)
+    }
+
+    @Test fun `ladder never adds keys as it falls back`() {
+        val steps = MirrorDecoderTuning.configSteps(enabled = true, apiLevel = 34, supportsLowLatency = true)
+        fun keys(step: ConfigStep) = listOf(step.lowLatency, step.realtimePriority, step.raisedOperatingRate).count { it }
+        for (i in 1 until steps.size) assertTrue(keys(steps[i]) <= keys(steps[i - 1]))
+        assertEquals(steps.size, steps.toSet().size)
+        assertTrue(MirrorDecoderTuning.OPERATING_RATE_FPS in 61..240)
     }
 
     @Test fun `input buffer is picture sized and bounded`() {

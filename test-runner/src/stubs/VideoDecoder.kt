@@ -17,9 +17,6 @@ import com.phairplay.util.Logger
 @Suppress("UNUSED_PARAMETER")
 class VideoDecoder(
     outputSurface: Any?,
-    stableMirrorPacing: Boolean = false,
-    playoutBufferNanos: Long = 60_000_000L,
-    mirrorPresentationOriginNanos: Long? = null,
     lowLatencyDecoder: Boolean = false,
 ) {
 
@@ -30,7 +27,8 @@ class VideoDecoder(
     var isHealthy = true
 
     fun initialize(sps: ByteArray, pps: ByteArray, width: Int, height: Int) {}
-    fun decodeNalUnit(nalUnit: ByteArray, presentationTimeUs: Long = 0L): Boolean = true
+    fun decodeNalUnit(nalUnit: ByteArray, presentationTimeUs: Long = 0L, arrivalNanos: Long = 0L): Boolean = true
+    fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = null
     fun drainOutput() {}
     fun release() {}
 
