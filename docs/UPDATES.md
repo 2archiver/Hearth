@@ -9,8 +9,8 @@ Three ways, easiest first.
 The updater requests `https://api.github.com/repos/2archiver/Hearth/releases/latest`, compares
 numeric Android `versionCode` values, and downloads only the actual compatible Google TV APK
 asset returned by that release. It does not construct a guessed fixed-name APK URL. Stable releases are immutable and GitHub's **Latest release** designation selects the update.
-Starting with 3.7, main builds are explicitly marked development prereleases and are download-only;
-only an explicit maintainer stable dispatch can enter this updater channel. Old tags, titles and
+From 3.7 to 3.9, main builds were published as download-only development prereleases. Since 4.0,
+Hearth publishes full releases only, each from an explicit maintainer dispatch. Old tags, titles and
 notes are not rewritten. The single 3.7 APK is ARMv7-only; the familiar `-googletv.apk` filename
 is retained for installed-updater compatibility.
 

@@ -1,11 +1,10 @@
-# Hearth release procedure (3.8)
+# Hearth release procedure (4.0)
 
 ## Publication intent
 
 - Pull requests run CI without publication. CI can also be run manually on main to verify and retain a signed APK as a workflow artifact, without tags, release publication, or Latest changes.
-- Main pushes run the full Release verification pipeline and create immutable **development prereleases** named `v3.8-main.<run>`. These are download-only; GitHub's stable `/releases/latest` updater does not offer them.
-- A preparation commit marked `[stable-dispatch]` skips the automatic development job; the subsequent manual stable dispatch runs every verification gate once.
-- A maintainer explicitly runs Release on `main` with the **stable** input enabled only after hardware acceptance. That creates `v3.8`, titled `Hearth 3.8`. A changelog heading alone never triggers stable publication.
+- Since 4.0, pushes to main publish nothing. Hearth no longer makes development prereleases; the old `v<version>-main.<run>` builds stay as they were.
+- A maintainer runs Release on `main` with the **stable** input enabled (it is on by default, and a run with it off refuses to publish). That creates `v4.0`, titled `Hearth 4.0`, as a full release. A changelog heading alone never triggers publication.
 - On 1 November 2026 the maintainer authorized pushing 3.7 to main and publishing a new release. Existing release titles, notes and tags remain immutable.
 
 One naming rule applies to both kinds: tag `v<version>`, title `Hearth <version>`, embedded version `<version>-googletv`, APK `hearth<version>.apk` (for example `hearth3.7.apk`). The installed updater recognizes this case-insensitive, version-bearing filename. The 3.7 APK contains **only armeabi-v7a**, as requested for the Chromecast's 32-bit userspace; it is not a dual-ABI build. Its package remains `com.hearth.tv`, minSdk29, targetSdk35, compileSdk36.
@@ -34,7 +33,7 @@ See [3.8 validation](HEARTH-3.8-VALIDATION.md) and [3.7 baseline validation](HEA
 
 A retry reuses the existing released binary rather than rebuilding a potentially different ZIP/signature. It verifies its recorded SHA-256, package, versionCode, signing certificate and ABI, and checks that the existing tag resolves to the same source commit. It requires exactly one expected APK asset and compares actual downloaded SHA-256 again before skipping upload. A mismatch fails closed. It never renames, rewrites, deletes or replaces old release notes/assets/tags.
 
-Only an explicit stable build at the current main commit may take Latest. Publishing is serialized and main freshness is checked again after upload. Prereleases never take Latest; retries do not demote old releases. Existing TVs continue checking the stable endpoint. A development APK can be sideloaded manually and must retain the same package/certificate.
+Only an explicit stable build at the current main commit may take Latest. Publishing is serialized and main freshness is checked again after upload. Older development prereleases never take Latest; retries do not demote old releases. Existing TVs continue checking the stable endpoint.
 
 ## Signing and upgrades
 

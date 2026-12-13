@@ -1,20 +1,14 @@
-# Explicit stable dispatch; main pushes publish download-only development prereleases.
+# Full releases only. Publishing runs only from a manual dispatch on main, and a run
+# without the stable input refuses to publish. Pushes to main publish nothing.
 name: Release
 
 on:
-  push:
-    branches: [ "main" ]
-    paths-ignore:
-      - 'docs/**'
-      - 'README.md'
-      - 'LICENSE'
-      - 'ACKNOWLEDGEMENTS.md'
   workflow_dispatch:
     inputs:
       stable:
-        description: 'Publish a verified stable release to the in-app updater'
+        description: 'Publish a verified full release to the in-app updater (required; Hearth publishes no pre-releases)'
         required: true
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -29,8 +23,6 @@ concurrency:
 
 jobs:
   release:
-    # A release-preparation push is verified once by the following manual stable dispatch.
-    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[stable-dispatch]')
     name: Build & publish an immutable Google TV APK release
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -66,6 +58,11 @@ jobs:
           milestone=false
           if [[ "$STABLE_REQUESTED" == "true" ]]; then
             milestone=true
+          fi
+          if [[ "$milestone" != "true" ]]; then
+            # Since 4.0 every Hearth release is a full release; nothing else is published.
+            echo "::error::Hearth publishes full releases only. Run this workflow on main with stable ticked."
+            exit 1
           fi
 
           if [[ "$milestone" == "true" ]]; then

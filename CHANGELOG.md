@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hearth now measures its own share of mirroring delay: the time from a complete frame arriving off the network to that frame being shown. It appears as **LATENCY** in the detailed diagnostics and in the activity log every 30 seconds. It does not include the phone's encoder, Wi-Fi or the TV panel, so it is not the full end-to-end delay.
 - The activity log now names the TV's decoder and which low-latency settings it accepted.
 - Video casting, including the switch from screen mirroring to direct video when you play a video in Safari or Brave, is unchanged.
+- Hearth no longer publishes development pre-releases. Every new version is a full release that the in-app updater offers.
 
 ### Before you install
 

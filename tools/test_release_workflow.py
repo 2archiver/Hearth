@@ -252,6 +252,14 @@ class StableMilestoneTest(unittest.TestCase):
         self.assertIn('release_flags+=(--prerelease)', self.text)
         self.assertNotIn('gh release edit', self.text)
 
+    def test_only_full_releases_are_published(self):
+        # 4.0: pushes to main publish nothing, and a dispatch without stable refuses to run.
+        head = self.text[: self.text.index("permissions:")]
+        self.assertNotIn("push:", head)
+        self.assertIn("workflow_dispatch:", head)
+        self.assertIn('if [[ "$milestone" != "true" ]]; then', self.text)
+        self.assertIn("Hearth publishes full releases only.", self.text)
+
     def test_stable_release_uses_the_predictable_asset_name(self):
         self.assertIn('apk_name="hearth${apk_version%-googletv}.apk"', self.text)
         # Development builds keep their embedded-version name.
