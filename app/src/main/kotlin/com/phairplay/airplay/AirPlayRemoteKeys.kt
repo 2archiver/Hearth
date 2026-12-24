@@ -17,4 +17,19 @@ internal object AirPlayRemoteKeys {
         KeyEvent.KEYCODE_MEDIA_REWIND -> DacpClient.CMD_REW
         else -> null
     }
+
+    /** +1 forwards, -1 backwards, 0 for commands that do not move through the media. */
+    fun direction(command: String): Int = when (command) {
+        DacpClient.CMD_NEXT, DacpClient.CMD_FF -> 1
+        DacpClient.CMD_PREV, DacpClient.CMD_REW -> -1
+        else -> 0
+    }
+
+    /** Keys whose hold means "move through this track" on the sender, not "next track". */
+    fun canHold(key: Int): Boolean = key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_LEFT ||
+        key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || key == KeyEvent.KEYCODE_MEDIA_REWIND
+
+    /** Up/down only bring up the playback bar of a cast video. */
+    fun showsControls(key: Int): Boolean =
+        key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
 }

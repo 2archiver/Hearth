@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.HttpURLConnection
 import java.net.URI
@@ -25,11 +26,15 @@ import kotlinx.coroutines.channels.Channel
  *
  * We discover + resolve that `_dacp._tcp` service to an `host:port`, then issue
  * `GET http://host:port/ctrl-int/1/<command>` with the `Active-Remote` header. Commands include
- * `playpause`, `nextitem`, `previtem`, `beginff`, `beginrew`, `volumeup`, `volumedown`, `mutetoggle`.
+ * `playpause`, `nextitem`, `previtem`, `beginff`, `beginrew`, `playresume`, `volumeup`, `volumedown`, `mutetoggle`.
  *
  * Reference: DACP (iTunes remote) over the AirPlay reverse channel.
  */
-class DacpClient(context: Context) {
+class DacpClient(
+    context: Context,
+    /** Whether the sender took a command. False: it refused, did not answer, or offers no control. */
+    private val onResult: (accepted: Boolean) -> Unit = {},
+) {
 
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -82,13 +87,22 @@ class DacpClient(context: Context) {
         nsdScope.launch {
             if (activeRemote == null || dacpId == null) {
                 Logger.w("AirPlay remote unavailable: sender has not supplied DACP control")
+                onResult(false)
                 return@launch
             }
             if (!isAvailable) {
                 val now = System.nanoTime()
                 while (pending.isNotEmpty() && now - pending.first.first > PENDING_NANOS) pending.removeFirst()
-                if (pending.size < 4) pending.addLast(now to command)
+                val entry = now to command
+                if (pending.size < 4) pending.addLast(entry)
                 if (discoveryListener == null) startDiscoveryOnLooperThread("iTunes_Ctrl_$dacpId")
+                delay(PENDING_NANOS / 1_000_000L)
+                // Still queued: the sender's control service never turned up.
+                if (pending.any { it === entry }) {
+                    pending.removeAll { it === entry }
+                    Logger.w("AirPlay remote $command dropped: sender control service not found")
+                    onResult(false)
+                }
                 return@launch
             }
             enqueueResolved(command)
@@ -110,10 +124,13 @@ class DacpClient(context: Context) {
                     conn.setRequestProperty("Active-Remote", token)
                     conn.connectTimeout = 2000
                     conn.readTimeout = 2000
-                    Logger.i("AirPlay remote $command: HTTP ${conn.responseCode}")
+                    val status = conn.responseCode
+                    Logger.i("AirPlay remote $command: HTTP $status")
+                    onResult(status in 200..299)
                 } finally { conn.disconnect() }
             }.onFailure {
                 Logger.w("AirPlay remote $command failed (${it.javaClass.simpleName})")
+                onResult(false)
                 nsdScope.launch {
                     if (ticket == generation) {
                         resolvedHost = null; resolvedPort = 0
@@ -216,8 +233,11 @@ class DacpClient(context: Context) {
         const val CMD_PREV = "previtem"
         const val CMD_FF = "beginff"
         const val CMD_REW = "beginrew"
+        /** Ends [CMD_FF] or [CMD_REW] and returns to normal playback. */
+        const val CMD_PLAY_RESUME = "playresume"
         const val CMD_VOLUME_UP = "volumeup"
         const val CMD_VOLUME_DOWN = "volumedown"
-        private val SUPPORTED_COMMANDS = setOf(CMD_PLAY, CMD_PAUSE, CMD_PLAY_PAUSE, CMD_NEXT, CMD_PREV, CMD_FF, CMD_REW, CMD_VOLUME_UP, CMD_VOLUME_DOWN)
+        private val SUPPORTED_COMMANDS = setOf(CMD_PLAY, CMD_PAUSE, CMD_PLAY_PAUSE, CMD_NEXT, CMD_PREV, CMD_FF, CMD_REW,
+            CMD_PLAY_RESUME, CMD_VOLUME_UP, CMD_VOLUME_DOWN)
     }
 }

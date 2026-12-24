@@ -124,6 +124,9 @@ When you stop screen sharing, the Mac sends a "goodbye" message (RTSP TEARDOWN) 
 |---|---|---|
 | `NowPlayingInfo` | `airplay/NowPlayingInfo.kt` | DMAP parser → title, artist, album, artwork |
 | `DacpClient` | `airplay/DacpClient.kt` | `_dacp._tcp` discovery + reverse remote (TV remote → sender) |
+| `RemoteTransport` | `airplay/RemoteTransport.kt` | TV-remote keys while casting: this TV's player for cast video, `DacpClient` for mirroring and audio |
+| `ContentFrameRateMatcher` | `ui/ContentFrameRateMatcher.kt` | Fits the TV's refresh rate to a cast video when the TV's own setting allows it |
+| `PlaybackControlsView` | `ui/PlaybackControlsView.kt` | Playback bar over a cast video |
 | `StreamStats` | `airplay/StreamStats.kt` | Per-session RTP statistics (count, duplicates, queue drops) |
 
 ---

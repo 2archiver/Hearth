@@ -16,6 +16,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -93,6 +94,11 @@ internal class ExoUrlVideoBackend(
                     UrlPlaybackTuning.MAX_BUFFER_MS,
                     UrlPlaybackTuning.BUFFER_FOR_PLAYBACK_MS,
                     UrlPlaybackTuning.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                )
+                // 4.1: keep what was just watched, so skipping back needs no new download.
+                .setBackBuffer(
+                    UrlPlaybackTuning.BACK_BUFFER_MS,
+                    /* retainBackBufferFromKeyframe = */ true,
                 )
                 .build(),
         )
@@ -269,6 +275,16 @@ internal class ExoUrlVideoBackend(
 
     init {
         player.addListener(listener)
+        val estimator = ContentFrameRateEstimator()
+        var measured = false // Only touched on the player's playback thread.
+        player.setVideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
+            if (!measured && !released) {
+                estimator.onFrame(presentationTimeUs)?.let { fps ->
+                    measured = true
+                    StreamStats.urlVideoFrameRate = fps
+                }
+            }
+        }
     }
 
     override fun setTraceContext(context: UrlVideoTraceContext?) {
@@ -434,7 +450,14 @@ internal class ExoUrlVideoBackend(
         if (platform == null) player.clearVideoSurface() else player.setVideoSurface(platform)
     }
 
-    override fun seekTo(positionMs: Int) = player.seekTo(positionMs.coerceAtLeast(0).toLong())
+    override fun seekTo(positionMs: Int) = seek(positionMs, SeekParameters.EXACT)
+
+    override fun seekNear(positionMs: Int) = seek(positionMs, NEAR_KEYFRAME)
+
+    private fun seek(positionMs: Int, parameters: SeekParameters) {
+        player.setSeekParameters(parameters)
+        player.seekTo(positionMs.coerceAtLeast(0).toLong())
+    }
 
     override fun start() = player.play()
 
@@ -480,6 +503,7 @@ internal class ExoUrlVideoBackend(
         mainHandler.removeCallbacksAndMessages(null)
         prepareExecutor.shutdownNow()
         runCatching { player.removeListener(listener) }
+        StreamStats.urlVideoFrameRate = 0f
         runCatching { player.stop() }
         runCatching { player.release() }
         if (publishedVideoSize) {
@@ -526,6 +550,10 @@ internal class ExoUrlVideoBackend(
 
     private companion object {
         const val HLS_PROBE_BYTES = 1024
+        val NEAR_KEYFRAME = SeekParameters(
+            UrlPlaybackTuning.REMOTE_SEEK_TOLERANCE_BEFORE_MS * 1_000L,
+            UrlPlaybackTuning.REMOTE_SEEK_TOLERANCE_AFTER_MS * 1_000L,
+        )
         val MIME_TYPE_PATTERN = Regex("[a-z0-9.+_-]+/[a-z0-9.+_-]+")
         val KNOWN_PROGRESSIVE_EXTENSIONS = setOf(
             ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".mpg", ".mpeg", ".ts",

@@ -72,6 +72,9 @@ object StreamStats {
 
     // ─── Video: receive side (labelled RX in the overlay) ───────────────────
     @Volatile var urlVideoSummary = "URL video: N/A"
+
+    /** Measured frame rate of the cast video in this TV's player; 0 while unknown or not playing. */
+    @Volatile var urlVideoFrameRate = 0f
     @Volatile var videoRes = ""          // e.g. "1920x1080"
     @Volatile var rxPayloadsPerSec = 0   // RTP payloads/sec — NOT frames, NOT fps
     @Volatile var rxBitrateKbps = 0      // payload bytes/sec over the last window, in kbit/s

@@ -34,8 +34,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -138,6 +141,11 @@ class PhairPlayService : Service() {
      */
     private val _registeredName = MutableStateFlow<String?>(null)
     val registeredName: StateFlow<String?> = _registeredName.asStateFlow()
+
+    private val _senderControlFailures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** One event for each TV-remote command that the sender refused or never received. */
+    internal val senderControlFailures: SharedFlow<Unit> = _senderControlFailures.asSharedFlow()
 
     // Surface provider — supplied by MainActivity after binding (Sprint 5).
     // The lambda captures this field so it always uses the latest provider even if
@@ -340,6 +348,18 @@ class PhairPlayService : Service() {
      */
     fun sendAirPlayRemoteCommand(command: String) {
         airPlayReceiver?.sendRemoteCommand(command)
+    }
+
+    /** The cast video this TV is playing itself, or null when there is none. */
+    internal fun urlVideoInfo(): com.phairplay.airplay.PlaybackInfo? = airPlayReceiver?.urlVideoInfo()
+
+    /** Pauses or resumes the cast video; null toggles. */
+    internal fun setUrlVideoPaused(paused: Boolean?) {
+        airPlayReceiver?.setUrlVideoPaused(paused)
+    }
+
+    internal fun seekUrlVideo(positionSec: Double) {
+        airPlayReceiver?.seekUrlVideo(positionSec)
     }
 
     /** Stop the current cast and retain this service/receiver so discovery stays available. */
@@ -613,6 +633,11 @@ class PhairPlayService : Service() {
             onAdvertiseNotice = { notice ->
                 withCurrentAirPlayReceiver(receiver, callbackTicket, publishDuringPlaybackStop = true) {
                     _airPlayDetail.value = notice
+                }
+            },
+            onSenderControlFailed = {
+                withCurrentAirPlayReceiver(receiver, callbackTicket) {
+                    _senderControlFailures.tryEmit(Unit)
                 }
             },
             onUrlPlaybackStateChanged = { state, failure ->

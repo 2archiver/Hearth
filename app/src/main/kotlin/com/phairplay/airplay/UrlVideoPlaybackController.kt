@@ -50,6 +50,12 @@ internal interface UrlVideoBackend {
     fun prepareAsync()
     fun setSurface(surface: UrlVideoSurface?)
     fun seekTo(positionMs: Int)
+
+    /**
+     * Seek for TV-remote skips: the backend may settle on a nearby keyframe, which starts sooner
+     * than decoding up to the exact millisecond. Sender seeks keep using the exact [seekTo].
+     */
+    fun seekNear(positionMs: Int) = seekTo(positionMs)
     fun start()
     fun pause()
     val isPlaying: Boolean
@@ -201,15 +207,7 @@ internal class UrlVideoPlaybackController(
                             else -> AirPlayPlaybackState.LOADING
                         }
                     )
-                    playbackSnapshot = PlaybackInfo(
-                        durationSec = current.durationMs.coerceAtLeast(0) / 1000.0,
-                        positionSec = current.positionMs.coerceAtLeast(0) / 1000.0,
-                        rate = if (current.isPlaying) 1.0 else 0.0,
-                        readyToPlay = audioOnly || surface != null,
-                        buffering = current.isBuffering,
-                        bufferedPositionSec = current.bufferedPositionMs.coerceAtLeast(0) / 1000.0,
-                        seekable = current.isSeekable,
-                    )
+                    publishSnapshot(current)
                 }
 
                 val neverPrepared = !prepared
@@ -322,6 +320,25 @@ internal class UrlVideoPlaybackController(
         } else if (!prepared) {
             reportState(AirPlayPlaybackState.LOADING)
         }
+        // Act now instead of at the next poll: the sender and the TV overlay both read this state.
+        if (current != null && prepared) {
+            publishSnapshot(current)
+            runTickNow()
+        }
+    }
+
+    /** OK/play-pause on the TV remote. Follows what was asked for, so it also works mid-buffering. */
+    fun togglePause() = onMain { setRate(if (desiredRate <= 0f) 1f else 0f) }
+
+    /**
+     * Seek asked for on the TV remote. Unlike [scrub] it never reaches the end of the media, because
+     * the end finishes the whole cast, and it may settle on a nearby keyframe.
+     */
+    fun seekFromRemote(positionSec: Double) = onMain {
+        val current = backend ?: return@onMain
+        if (!prepared || !current.isSeekable || !positionSec.isFinite()) return@onMain
+        val durationSec = current.durationMs.coerceAtLeast(0) / 1000.0
+        seekPrepared(current, (RemoteSkip.clamp(positionSec, durationSec) * 1000.0).toInt(), near = true)
     }
 
     fun scrub(positionSec: Double) = onMain {
@@ -333,9 +350,35 @@ internal class UrlVideoPlaybackController(
         if (!prepared) {
             pendingSeekMs = targetMs
         } else {
-            runCatching { current.seekTo(targetMs) }
-                .onFailure { fail(current, "seek", it) }
+            seekPrepared(current, targetMs, near = false)
         }
+    }
+
+    private fun seekPrepared(current: UrlVideoBackend, targetMs: Int, near: Boolean) {
+        runCatching {
+            if (near) current.seekNear(targetMs) else current.seekTo(targetMs)
+            // Each seek starts its own buffering wait; a run of skips is not one long stall.
+            bufferingStartedAtMillis = null
+            publishSnapshot(current)
+        }.onFailure { fail(current, "seek", it) }
+    }
+
+    private fun publishSnapshot(current: UrlVideoBackend) {
+        playbackSnapshot = PlaybackInfo(
+            durationSec = current.durationMs.coerceAtLeast(0) / 1000.0,
+            positionSec = current.positionMs.coerceAtLeast(0) / 1000.0,
+            rate = if (current.isPlaying) 1.0 else 0.0,
+            readyToPlay = !current.hasVideoTrack || attachedSurface != null,
+            buffering = current.isBuffering,
+            bufferedPositionSec = current.bufferedPositionMs.coerceAtLeast(0) / 1000.0,
+            seekable = current.isSeekable,
+            paused = desiredRate <= 0f,
+        )
+    }
+
+    private fun runTickNow() {
+        scheduler.removeCallbacks(tick)
+        scheduler.postDelayed(tick, 0)
     }
 
     fun info(): PlaybackInfo? = playbackSnapshot

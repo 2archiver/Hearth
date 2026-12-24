@@ -32,7 +32,7 @@ import kotlinx.coroutines.sync.withLock
  * from a Mac, Apple Music, podcasts). Mirroring shows the video [StreamingScreen] instead; this
  * screen fills the otherwise-black surface for audio-only sessions.
  *
- * Layout (centered): album art (or an AirPlay-glyph placeholder when the sender sends no artwork),
+ * Layout (centered): album art (or the Hearth mark when the sender sends no artwork),
  * track title, artist, album, and a "♪ Audio from <sender>" footer. Built programmatically to match
  * the other overlay views ([PhotoScreen]/[StreamingScreen]).
  */
@@ -55,7 +55,7 @@ class NowPlayingScreen @JvmOverloads constructor(
     private val senderView: TextView
 
     init {
-        setBackgroundResource(R.drawable.hearth_hero)
+        setBackgroundResource(R.drawable.now_playing_background)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -128,6 +128,7 @@ class NowPlayingScreen @JvmOverloads constructor(
                     bitmap?.recycle()
                 } else if (bitmap != null) {
                     clearArtwork()
+                    artwork.setPadding(0, 0, 0, 0)
                     artwork.scaleType = ImageView.ScaleType.CENTER_CROP
                     artwork.setImageBitmap(bitmap)
                     artwork.setColorFilter(null)
@@ -164,9 +165,12 @@ class NowPlayingScreen @JvmOverloads constructor(
     }
 
     private fun showArtworkPlaceholder() {
-        artwork.scaleType = ImageView.ScaleType.CENTER_INSIDE
-        artwork.setImageResource(R.drawable.ic_airplay)
-        artwork.setColorFilter(color(R.color.text_secondary))
+        // No cover from the sender: show Hearth's mark in the middle third of the square.
+        val inset = artwork.layoutParams.width / 3
+        artwork.setPadding(inset, inset, inset, inset)
+        artwork.scaleType = ImageView.ScaleType.FIT_CENTER
+        artwork.setImageResource(R.drawable.ic_hearth)
+        artwork.setColorFilter(null)
     }
 
     private fun TextView.setTextVisible(value: String?) {

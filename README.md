@@ -29,6 +29,8 @@ Free, open source, ad-free and built for your remote.
 - **Low-latency mirroring:** decoded frames go straight to the screen, with the TV's decoder and Wi-Fi asked for their low-latency modes.
 - **Video casting:** play supported videos from Safari, YouTube and Rumble through AirPlay.
 - **Mirror-to-video handoff:** while you mirror Safari or Brave, start a video on the page and iOS hands that video to Hearth over AirPlay. Hearth switches from the mirrored screen to the video itself in full quality, so you don't have to find a separate AirPlay button.
+- **Playback controls:** pause, skip and scrub a cast video with your TV remote. Tap left or right for 10 seconds, or hold to go faster.
+- **Frame rate matching:** with your TV's match content frame rate setting on Always, cast films play at their own frame rate.
 - **Music casting:** listen to Spotify through AirPlay while Hearth stays connected.
 - **TV controls:** navigate Hearth with your TV remote and update from the app.
 

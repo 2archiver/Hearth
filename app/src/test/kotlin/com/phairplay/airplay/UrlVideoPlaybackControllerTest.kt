@@ -471,6 +471,92 @@ class UrlVideoPlaybackControllerTest {
         assertEquals(AirPlayPlaybackState.PLAYING, fixture.states.last())
     }
 
+    /** A prepared, playing fixture with its first frame on screen. */
+    private fun playing(): Pair<Fixture, FakeBackend> {
+        val fixture = Fixture { FakeSurfaces.one }
+        fixture.controller.play("https://media.example/video.m3u8", 0.0)
+        fixture.scheduler.runCurrent()
+        val backend = fixture.factory.players.single()
+        backend.firePrepared()
+        backend.fireFirstFrame()
+        fixture.scheduler.runCurrent()
+        fixture.scheduler.advanceBy(UrlVideoPlaybackController.DEFAULT_TICK_MS)
+        assertEquals(AirPlayPlaybackState.PLAYING, fixture.states.last())
+        return fixture to backend
+    }
+
+    @Test
+    fun `the remote pauses and resumes at once and the sender sees both`() {
+        val (fixture, backend) = playing()
+        fixture.controller.togglePause()
+        fixture.scheduler.runCurrent()
+        assertFalse(backend.playing)
+        assertTrue(fixture.controller.info()!!.paused)
+        assertEquals(0.0, fixture.controller.info()!!.rate, 0.0)
+        assertEquals(AirPlayPlaybackState.PAUSED, fixture.states.last())
+
+        fixture.controller.togglePause()
+        fixture.scheduler.runCurrent()
+        assertTrue("Resumes without waiting for the next poll", backend.playing)
+        assertFalse(fixture.controller.info()!!.paused)
+        assertEquals(1.0, fixture.controller.info()!!.rate, 0.0)
+        assertEquals(AirPlayPlaybackState.PLAYING, fixture.states.last())
+    }
+
+    @Test
+    fun `the remote can pause while the video is buffering`() {
+        val (fixture, backend) = playing()
+        backend.isBuffering = true
+        backend.pause() // A stalled player reports that it is not playing.
+        fixture.controller.togglePause()
+        fixture.scheduler.runCurrent()
+        assertTrue(fixture.controller.info()!!.paused)
+        assertEquals(AirPlayPlaybackState.PAUSED, fixture.states.last())
+    }
+
+    @Test
+    fun `a remote seek is reported at once and never reaches the end of the media`() {
+        val (fixture, backend) = playing()
+        fixture.controller.seekFromRemote(40.0)
+        fixture.scheduler.dispatchOnly()
+        assertEquals(listOf(40_000), backend.nearSeeks)
+        assertEquals(40.0, fixture.controller.info()!!.positionSec, 0.0)
+        fixture.controller.seekFromRemote(500.0)
+        fixture.controller.seekFromRemote(-5.0)
+        fixture.controller.seekFromRemote(Double.NaN)
+        fixture.scheduler.runCurrent()
+        assertEquals(listOf(40_000, 87_000, 0), backend.nearSeeks)
+        assertTrue("Sender seeks stay exact", backend.seeks.isEmpty())
+    }
+
+    @Test
+    fun `sender seeks stay exact and are reported at once`() {
+        val (fixture, backend) = playing()
+        fixture.controller.scrub(61.5)
+        fixture.scheduler.dispatchOnly()
+        assertEquals(listOf(61_500), backend.seeks)
+        assertEquals(61.5, fixture.controller.info()!!.positionSec, 0.0)
+        assertTrue(backend.nearSeeks.isEmpty())
+    }
+
+    @Test
+    fun `each skip gets its own buffering time limit`() {
+        val (fixture, backend) = playing()
+        backend.isBuffering = true
+        repeat(3) {
+            fixture.scheduler.advanceBy(UrlVideoPlaybackController.DEFAULT_TICK_MS)
+            fixture.scheduler.advanceBy(20_000)
+            assertFalse(backend.released)
+            fixture.controller.seekFromRemote(20.0 + it)
+            fixture.scheduler.runCurrent()
+        }
+        fixture.scheduler.advanceBy(UrlVideoPlaybackController.DEFAULT_TICK_MS)
+        fixture.scheduler.advanceBy(30_000)
+        assertTrue("A real stall still fails", backend.released)
+    }
+
+    private object FakeSurfaces { val one = FakeSurface() }
+
     private class Fixture(surfaceProvider: () -> UrlVideoSurface?) {
         val scheduler = FakeScheduler()
         val factory = FakeBackendFactory()
@@ -531,6 +617,13 @@ class UrlVideoPlaybackControllerTest {
             }
         }
 
+        /** Runs the oldest due task only, i.e. a control call but not the poll that follows it. */
+        fun dispatchOnly() {
+            val next = tasks.filter { it.atMillis <= nowMillis }.minByOrNull { it.order } ?: return
+            tasks.remove(next)
+            next.task.run()
+        }
+
         fun advanceBy(millis: Long) {
             nowMillis += millis
             runCurrent()
@@ -588,7 +681,9 @@ class UrlVideoPlaybackControllerTest {
         override var isBuffering: Boolean = false
         override val isPlaying: Boolean get() = playing
         override val durationMs: Int = 90_000
-        override val positionMs: Int = 12_000
+        override var positionMs: Int = 12_000
+            private set
+        val nearSeeks = mutableListOf<Int>()
 
         override fun setOnPreparedListener(listener: (() -> Unit)?) {
             preparedListener = listener
@@ -633,6 +728,12 @@ class UrlVideoPlaybackControllerTest {
 
         override fun seekTo(positionMs: Int) {
             seeks += positionMs
+            this.positionMs = positionMs
+        }
+
+        override fun seekNear(positionMs: Int) {
+            nearSeeks += positionMs
+            this.positionMs = positionMs
         }
 
         override fun start() {

@@ -5,6 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background_dark"
+    android:scrollbarThumbVertical="@color/divider"
     android:fillViewport="true">
 
     <LinearLayout
@@ -35,7 +36,8 @@
             android:layout_height="wrap_content" android:minHeight="76dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
+            android:paddingHorizontal="18dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/focus_ring_selector"
             android:focusable="true">
 
@@ -50,6 +52,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/setting_display_name"
                     android:textColor="@color/text_primary"
+                    android:fontFamily="sans-serif-medium"
                     android:textSize="18sp" />
 
                 <TextView
@@ -76,65 +79,76 @@
             android:id="@+id/header_protocols"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_airplay"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
 
         <include layout="@layout/settings_section_header"
             android:id="@+id/header_airplay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_mirror_audio"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
 
         <include layout="@layout/settings_section_header"
             android:id="@+id/header_service"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_start_on_boot"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
 
         <include layout="@layout/settings_section_header"
             android:id="@+id/header_developer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_action_row"
             android:id="@+id/row_activity_log"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_debug_overlay"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
 
         <include layout="@layout/settings_section_header"
             android:id="@+id/header_updates"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp" />
 
         <LinearLayout
             android:id="@+id/row_check_updates"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
             android:minHeight="142dp"
             android:orientation="vertical"
             android:padding="20dp"
@@ -250,24 +264,28 @@
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_auto_check_updates"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_auto_download_updates"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
         <include layout="@layout/settings_toggle_row"
             android:id="@+id/row_auto_install_updates"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="76dp" />
+            android:layout_height="wrap_content" android:minHeight="76dp"
+            android:layout_marginBottom="8dp" />
 
 
         <include layout="@layout/settings_section_header"
             android:id="@+id/header_about"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="8dp" />
 
         <LinearLayout
             android:id="@+id/row_version"
@@ -275,7 +293,8 @@
             android:layout_height="wrap_content" android:minHeight="76dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
+            android:paddingHorizontal="18dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/focus_ring_selector"
             android:focusable="false">
 
@@ -285,6 +304,7 @@
                 android:layout_weight="1"
                 android:text="@string/setting_version"
                 android:textColor="@color/text_primary"
+                android:fontFamily="sans-serif-medium"
                 android:textSize="18sp" />
 
             <LinearLayout
@@ -308,7 +328,7 @@
             android:layout_height="wrap_content" android:minHeight="76dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
+            android:paddingHorizontal="18dp"
             android:background="@drawable/focus_ring_selector"
             android:focusable="true">
 
@@ -317,6 +337,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/setting_reset_defaults"
                 android:textColor="@color/status_stopped"
+                android:fontFamily="sans-serif-medium"
                 android:textSize="18sp" />
         </LinearLayout>
 

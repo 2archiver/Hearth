@@ -544,10 +544,22 @@ class AudioStreamServer(
         private fun hex(b: ByteArray, len: Int): String =
             (0 until minOf(len, b.size)).joinToString(" ") { "%02x".format(b[it]) }
 
-        /** A UDP socket bound to the IPv6 wildcard (dual-stack), OS-assigned port. */
-        private fun ipv6Socket(): DatagramSocket = DatagramSocket(null).apply {
-            reuseAddress = true
-            bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("::"), 0))
+        /**
+         * A UDP socket bound to the IPv6 wildcard (dual-stack), OS-assigned port. A TV with IPv6
+         * switched off refuses that address; IPv4 alone still carries an iPhone's audio, so it
+         * must not cost the whole session its sound.
+         */
+        private fun ipv6Socket(): DatagramSocket {
+            val socket = DatagramSocket(null)
+            return try {
+                socket.reuseAddress = true
+                socket.bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("::"), 0))
+                socket
+            } catch (error: java.net.SocketException) {
+                runCatching { socket.close() }
+                Logger.w("Audio: IPv6 socket unavailable (${error.javaClass.simpleName}); using IPv4")
+                DatagramSocket()
+            }
         }
 
         @Suppress("unused")

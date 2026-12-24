@@ -276,7 +276,14 @@
     <string name="settings_reset_title">Reset your preferences?</string>
     <string name="settings_reset_message">This restores the receiver name, playback and update preferences, then restarts Hearth’s receiver.</string>
     <string name="now_playing_eyebrow">NOW PLAYING · AIRPLAY</string>
-    <string name="now_playing_remote_hint">OK: play/pause · Left/right: previous/next track</string>
+    <string name="now_playing_remote_hint">OK: play/pause · Left/right: previous/next track · Hold: move through the track</string>
+    <string name="playback_playing">Playing</string>
+    <string name="playback_paused">Paused</string>
+    <string name="playback_loading">Loading</string>
+    <string name="playback_skip_to">%1$s to %2$s</string>
+    <string name="playback_hint">OK: play/pause · Left/right: 10 seconds · Hold: faster</string>
+    <string name="playback_hint_no_seek">OK: play/pause · This video can’t be skipped through</string>
+    <string name="playback_sender_control_failed">Your Apple device didn’t accept that. Use its own controls.</string>
     <string name="setting_state_on">On</string>
     <string name="setting_state_off">Off</string>
     <!-- 1.8.2: visible install states and the "Install unknown apps" flow -->

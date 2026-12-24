@@ -15,7 +15,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
@@ -59,7 +58,7 @@ object ActivityLogDialog {
         val root = LinearLayout(context).apply {
             setBackgroundColor(context.getColor(R.color.background_surface))
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(4), dp(16), 0)
+            setPadding(dp(24), dp(12), dp(24), 0)
         }
 
         val status = TextView(context).apply {
@@ -76,11 +75,14 @@ object ActivityLogDialog {
 
         // Virtualize the bounded log: build only visible rows rather than all 300 entries.
         val list = ListView(context).apply {
-            divider = null
+            divider = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            dividerHeight = dp(6)
             isSmoothScrollbarEnabled = true
             isFastScrollEnabled = true
             itemsCanFocus = true
-            setPadding(0, dp(6), 0, dp(6))
+            // Room on the right for the scroll handle, so it does not cover the rows.
+            scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+            setPadding(0, dp(6), dp(20), dp(6))
             setOnKeyListener { _, key, event ->
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount >= 3 &&
                     (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_UP) && count > 0
@@ -114,9 +116,11 @@ object ActivityLogDialog {
         val allChip = chip(R.string.activity_log_filter_all, null)
         val warnChip = chip(R.string.activity_log_filter_warning, Severity.WARNING)
         val errorChip = chip(R.string.activity_log_filter_error, Severity.ERROR)
-        filterRow.addView(allChip)
-        filterRow.addView(warnChip)
-        filterRow.addView(errorChip)
+        for (view in listOf(allChip, warnChip, errorChip)) {
+            filterRow.addView(view, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(8) })
+        }
 
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -127,6 +131,7 @@ object ActivityLogDialog {
         val clearButton = actionButton(context, R.string.activity_log_clear)
         actionRow.addView(copyButton)
         actionRow.addView(clearButton)
+        (clearButton.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
         render = {
             val entries = ActivityLog.entries(minSeverity)
             status.text = if (entries.isEmpty()) if (minSeverity == null) "No activity yet. Start the receiver and try casting." else "No matching events. Choose All to see connection progress." else
@@ -175,7 +180,7 @@ object ActivityLogDialog {
         root.addView(status)
         // Roughly half a TV screen: enough for ~8 rows, still leaves the dialog title and the
         // hardware D-pad focus ring inside the safe area.
-        val listHeight = (context.resources.configuration.screenHeightDp * 0.55f).toInt().coerceIn(120, 640)
+        val listHeight = (context.resources.configuration.screenHeightDp * 0.5f).toInt().coerceIn(120, 640)
         root.addView(list, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(listHeight)
@@ -184,7 +189,7 @@ object ActivityLogDialog {
 
         render()
 
-        val dialog = AlertDialog.Builder(context)
+        val dialog = WineDialogs.builder(context)
             .setTitle(R.string.activity_log_title)
             .setView(root)
             .setPositiveButton(android.R.string.ok, null)
@@ -192,7 +197,6 @@ object ActivityLogDialog {
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(context.getColor(R.color.background_surface)))
         dialog.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.76f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(context.getColor(R.color.accent_blue))
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         var snapshot = ActivityLog.entries(minSeverity)
         val refresh = object : Runnable {

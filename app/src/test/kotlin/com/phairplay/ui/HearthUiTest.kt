@@ -14,6 +14,8 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.SwitchCompat
 import com.phairplay.R
 import com.phairplay.airplay.NowPlayingInfo
+import com.phairplay.airplay.PlaybackInfo
+import com.phairplay.airplay.SkipPreview
 import com.phairplay.airplay.StreamStats
 import org.junit.Assert.*
 import org.junit.Test
@@ -98,6 +100,7 @@ class HearthUiTest {
             .setPositiveButton("Download", null).setNegativeButton("Later", null).show()
         assertEquals(View.GONE, dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).visibility)
         assertEquals(activity.getColor(R.color.accent_blue), dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).currentTextColor)
+        shadowOf(Looper.getMainLooper()).idle() // The surface is applied when the dialog is shown.
         render(dialog.window!!.decorView, "updater-wine-2.9")
         dialog.dismiss()
     }
@@ -206,6 +209,23 @@ class HearthUiTest {
 
         root.findViewById<View>(R.id.row_display_name).requestFocusFromTouch()
         render(root, "settings-wine")
+        val rowsInOrder = listOf(R.id.row_display_name, R.id.row_force_high_res, R.id.row_activity_log,
+            R.id.row_debug_overlay, R.id.row_check_updates, R.id.row_auto_check_updates,
+            R.id.row_auto_download_updates, R.id.row_auto_install_updates, R.id.row_version, R.id.row_reset)
+            .map { root.findViewById<View>(it) }
+        rowsInOrder.zipWithNext { upper, lower ->
+            assertTrue("Settings rows must not touch", lower.top - upper.bottom >= 8)
+        }
+        val switch = root.findViewById<View>(R.id.row_airplay).findViewById<SwitchCompat>(R.id.switch_setting)
+        val checked = intArrayOf(android.R.attr.state_enabled, android.R.attr.state_checked)
+        assertEquals("Switches use Hearth's colour", activity.getColor(R.color.accent_blue) as Int?,
+            switch.thumbTintList?.getColorForState(checked, 0))
+        val scroll = root.findViewById<ViewGroup>(R.id.content_container).getChildAt(0)
+        for ((name, y) in listOf("settings-middle" to 430, "settings-end" to 5_000)) {
+            scroll.scrollTo(0, y)
+            render(root, name)
+        }
+        scroll.scrollTo(0, 0)
         val row = root.findViewById<View>(R.id.row_force_high_res)
         val subtitle = row.findViewById<TextView>(R.id.text_setting_subtitle)
         val textLayout = subtitle.layout
@@ -386,6 +406,58 @@ class HearthUiTest {
         render(view, "now-playing-no-metadata")
         view.clear()
         view.update(NowPlayingInfo("MacBook"))
+    }
+
+    @Test fun playbackBarShowsStateAndSkipThenLeavesTheVideoClear() {
+        val activity = host()
+        val root = FrameLayout(activity).apply { setBackgroundColor(Color.parseColor("#4A6B7C")) }
+        val controls = PlaybackControlsView(activity)
+        root.addView(controls)
+        activity.setContentView(root)
+        fun texts(view: View): List<TextView> = when (view) {
+            is TextView -> listOf(view)
+            is ViewGroup -> (0 until view.childCount).map(view::getChildAt)
+                .filter { it.visibility == View.VISIBLE }.flatMap(::texts)
+            else -> emptyList()
+        }
+        fun shown() = texts(controls).map { it.text.toString() }.filter { it.isNotEmpty() }
+
+        var info: PlaybackInfo? = null
+        controls.infoProvider = { info }
+        controls.showControls()
+        assertEquals("Nothing to control without a cast video", emptyList<String>(), shown())
+
+        info = PlaybackInfo(5_400.0, 754.0, 1.0, readyToPlay = true, bufferedPositionSec = 900.0)
+        controls.showControls(SkipPreview(targetSec = 844.0, deltaSec = 90.0, committed = false))
+        render(root, "playback-bar-skipping")
+        assertTrue(shown().containsAll(listOf("Playing", "+1:30 to 14:04", "14:04", "1:30:00")))
+        for (label in texts(controls).filter { it.text.isNotEmpty() }) {
+            val at = android.graphics.Rect(0, 0, label.width, label.height)
+            root.offsetDescendantRectToMyCoords(label, at)
+            assertTrue("${label.text} must stay in the safe area", at.left >= 48 && at.right <= 960 - 48)
+            assertTrue("${label.text} must not be cut off", at.bottom <= 540 - 27)
+            assertFalse(label.isFocusable)
+        }
+
+        info = info?.copy(paused = true, rate = 0.0)
+        controls.showControls()
+        render(root, "playback-bar-paused")
+        root.setBackgroundColor(Color.WHITE)
+        render(root, "playback-bar-on-white")
+        assertTrue(shown().containsAll(listOf("Paused", "12:34", "1:30:00")))
+
+        info = info?.copy(paused = false, rate = 1.0)
+        controls.showControls()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertTrue(shown().contains("Playing"))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertEquals("The bar gets out of the way", emptyList<String>(), shown())
+
+        controls.showSenderControlFailed()
+        render(root, "playback-sender-refused")
+        assertEquals(listOf(activity.getString(R.string.playback_sender_control_failed)), shown())
+        controls.hideAll()
+        assertEquals(emptyList<String>(), shown())
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

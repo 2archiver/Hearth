@@ -78,6 +78,10 @@ class StreamingScreen @JvmOverloads constructor(
     private var lastBufferW = 0
     private var lastBufferH = 0
     private var lastOverlayRefresh = 0L
+    private var lastContentFrameRate = 0f
+
+    /** Called when a cast video's frame rate becomes known, and with 0 when it ends. */
+    internal var onContentFrameRate: (Float) -> Unit = {}
 
     /** Last text handed to the HUD; re-assigning identical text still dirties the view. */
     private var lastOverlayText: String? = null
@@ -90,6 +94,7 @@ class StreamingScreen @JvmOverloads constructor(
             if (lastOverlayRefresh == 0L || now - lastOverlayRefresh >= REFRESH_MS) {
                 lastOverlayRefresh = now
                 updateOverlay()
+                reportContentFrameRate()
             }
             handler.postDelayed(this, LAYOUT_REFRESH_MS)
         }
@@ -221,6 +226,14 @@ class StreamingScreen @JvmOverloads constructor(
             debugView.text = text
             lastOverlayText = text
         }
+    }
+
+    private fun reportContentFrameRate() {
+        val fps = StreamStats.urlVideoFrameRate
+        if (fps == lastContentFrameRate) return
+        lastContentFrameRate = fps
+        onContentFrameRate(fps)
+        updateDisplayRefreshRate()
     }
 
     private fun updateDisplayRefreshRate() {

@@ -20,6 +20,16 @@ internal object UrlPlaybackTuning {
     const val BUFFER_FOR_PLAYBACK_MS = 1_000
     const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
 
+    /**
+     * Already-watched media kept in memory (4.1). Two ten-second skips back stay inside it. It counts
+     * towards Media3's existing total buffer size limit, so it does not raise that limit.
+     */
+    const val BACK_BUFFER_MS = 20_000
+
+    /** How far a TV-remote skip may land from the exact second to start on a keyframe (4.1). */
+    const val REMOTE_SEEK_TOLERANCE_BEFORE_MS = 1_000
+    const val REMOTE_SEEK_TOLERANCE_AFTER_MS = 2_000
+
     /** First bitrate guess on Ethernet, before any segment has been measured. */
     const val INITIAL_BITRATE_ETHERNET = 8_000_000L
 

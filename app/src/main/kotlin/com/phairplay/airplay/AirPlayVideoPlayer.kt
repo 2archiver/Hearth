@@ -14,6 +14,8 @@ data class PlaybackInfo(
     val buffering: Boolean = false,
     val bufferedPositionSec: Double = durationSec,
     val seekable: Boolean = true,
+    /** Paused on purpose (by the sender or the TV remote), as opposed to stopped by buffering. */
+    val paused: Boolean = false,
 )
 
 /**
@@ -67,6 +69,12 @@ class AirPlayVideoPlayer(
     /** Seeks to [positionSec] seconds, including when preparation is still in progress. */
     fun scrub(positionSec: Double) = controller.scrub(positionSec)
 
+    /** OK/play-pause on the TV remote. */
+    fun togglePause() = controller.togglePause()
+
+    /** Skip or scrub from the TV remote; see [UrlVideoPlaybackController.seekFromRemote]. */
+    fun seekFromRemote(positionSec: Double) = controller.seekFromRemote(positionSec)
+
     /** Current immutable playback snapshot for RTSP polling. */
     fun info(): PlaybackInfo? = controller.info()
 
@@ -82,7 +90,7 @@ private class AndroidUrlVideoSurface(val surface: Surface) : UrlVideoSurface {
     override val platformSurface: Surface get() = surface
 }
 
-private class AndroidMainLooperScheduler : UrlVideoScheduler {
+internal class AndroidMainLooperScheduler : UrlVideoScheduler {
     private val handler = Handler(Looper.getMainLooper())
 
     override fun dispatch(action: () -> Unit) {

@@ -48,5 +48,6 @@ class MirrorDecoderTuningTest {
         assertEquals(1_000, UrlPlaybackTuning.BUFFER_FOR_PLAYBACK_MS)
         assertEquals(2_000, UrlPlaybackTuning.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
         assertTrue(UrlPlaybackTuning.MIN_BUFFER_MS < UrlPlaybackTuning.MAX_BUFFER_MS)
+        assertTrue(UrlPlaybackTuning.BACK_BUFFER_MS >= 2 * RemoteSkip.TAP_SECONDS * 1_000)
     }
 }

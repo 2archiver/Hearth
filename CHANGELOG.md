@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.1] — pause, skip and scrub cast videos with the TV remote
+
+### What changed
+
+For videos you cast from Safari, YouTube or Rumble, including the switch from screen mirroring to direct video:
+
+- **Playback bar:** the TV now shows the current time, length, downloaded part and whether the video is playing, paused or loading. It appears when you use the remote or pause on the iPhone, and hides itself. Up or down also brings it up.
+- **Pause:** **OK** pauses and resumes straight away, also while the video is still loading. Before, pressing it during loading did nothing.
+- **Skip:** a tap on **left** or **right** still moves 10 seconds. Quick taps now add up; before, some of them were lost.
+- **Hold to go faster:** holding left or right moves along the bar in steps that grow from 10 seconds to 2 minutes. Short videos keep small steps. The video jumps once, when you let go.
+- **Quicker jumps:** Hearth keeps the last 20 seconds you watched, so short skips back need no new download. A skip from the remote can land up to a second early or two seconds late, because it starts from the nearest point the TV can show right away.
+- Skipping right can no longer run past the end of a video and close the cast.
+- Pausing or skipping on the TV is reported to the iPhone at once, so its own position and pause button can follow.
+
+For music and screen mirroring, the iPhone, iPad or Mac does the playing, so the remote can only ask it:
+
+- **OK** and a tap on **left** or **right** still send play/pause, previous and next. Holding left or right now asks the app to rewind or fast-forward until you let go. Not every app supports this.
+- If your Apple device doesn't take a command, the TV now says so instead of doing nothing.
+
+Other improvements:
+
+- **Back keeps your TV available:** pressing Back during a cast now ends only that cast. Before, it switched the whole receiver off, so the TV vanished from the AirPlay list until you pressed Start. Back on the Home screen now leaves Hearth like the TV's Home button does, with the receiver still running. Music plays with Hearth in the background, but open Hearth before you cast video or mirror, because the picture needs its screen. Use **Stop receiver** to switch it off.
+- **Smoother film playback:** if your TV's own **match content frame rate** setting is on **Always**, Hearth switches the TV to a refresh rate that fits the cast video, for example 24 Hz for a 24 fps film, and back again afterwards. The screen can go black for a moment while it switches. With any other choice, nothing changes.
+- **Cleaner screens:** Settings rows no longer touch each other, switches use Hearth's own colours, the music screen fills the whole TV without rounded corners, and the Activity log shows which filter is on.
+- Sound while mirroring no longer depends on the TV having IPv6 switched on.
+
+### Good to know
+
+- Screen mirroring has no timeline that Hearth can skip through, because the TV only receives a live picture of your screen.
+- Checked so far by automated tests and the signed build. How quick the jumps feel, and how each iPhone app reacts to the remote, still needs trying on a real TV.
+- Install over your existing Hearth app to keep settings. This is the same **ARMv7 (32-bit)** Google TV build for Android TV 10 or newer, with the same package and signing certificate.
+
 ## [4.0] — low latency is now the only mirroring mode (device testing pending)
 
 ### What changed

@@ -15,7 +15,10 @@ internal object WineDialogs {
             dialog.setOnShowListener {
                 dialog.window?.setBackgroundDrawable(ColorDrawable(context.getColor(R.color.background_surface)))
                 for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) {
-                    dialog.getButton(which)?.setTextColor(context.getColor(R.color.accent_blue))
+                    dialog.getButton(which)?.apply {
+                        isAllCaps = false
+                        setTextColor(context.getColor(R.color.accent_blue))
+                    }
                 }
             }
         }

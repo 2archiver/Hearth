@@ -124,6 +124,8 @@ internal class AirPlayReceiver(
     private val onAdvertiseNotice: (String?) -> Unit = {},
     /** Direct URL-video state; errors are sanitized and never include the media URL. */
     private val onUrlPlaybackStateChanged: (AirPlayPlaybackState, AirPlayPlaybackFailure?) -> Unit = { _, _ -> },
+    /** A TV-remote command for the sender was refused or could not be delivered. */
+    private val onSenderControlFailed: () -> Unit = {},
 ) {
 
     /** Set by [stop] — cancels retries and any start still queued on the main thread. */
@@ -179,7 +181,7 @@ internal class AirPlayReceiver(
     private val videoAudioHandover = VideoAudioHandover()
 
     // Reverse remote control (TV → sender). Created lazily once a sender advertises DACP-ID.
-    private val dacpClient = DacpClient(context)
+    private val dacpClient = DacpClient(context) { accepted -> if (!accepted) onSenderControlFailed() }
 
     /** Generation-safe protocol/session ownership; sender addresses are never association keys. */
     private val sessionOwnership = SessionOwnership()
@@ -436,23 +438,24 @@ internal class AirPlayReceiver(
 
     /**
      * Sends a DACP transport command (see [DacpClient] constants) from the TV remote back to the
-     * AirPlay sender — e.g. play/pause or skip what the Mac/iPhone is streaming. No-op if no sender
-     * has advertised a DACP identity yet.
+     * AirPlay sender — e.g. play/pause or skip what the Mac/iPhone is streaming. Cast videos are not
+     * controlled this way: they play in this TV's own player, see [urlVideoInfo].
      */
-    fun sendRemoteCommand(command: String) {
-        val player = urlVideoPlayer
-        if (player != null) {
-            // Safari URL playback belongs to this TV player; DACP controls the sender's audio.
-            val info = player.info()
-            when (command) {
-                DacpClient.CMD_PLAY_PAUSE -> player.setRate(if (info?.rate == 0.0) 1f else 0f)
-                DacpClient.CMD_PLAY -> player.setRate(1f)
-                DacpClient.CMD_PAUSE -> player.setRate(0f)
-                DacpClient.CMD_NEXT, DacpClient.CMD_FF -> if (info?.seekable == true) player.scrub(info.positionSec + 10.0)
-                DacpClient.CMD_PREV, DacpClient.CMD_REW -> if (info?.seekable == true) player.scrub((info.positionSec - 10.0).coerceAtLeast(0.0))
-                else -> dacpClient.sendCommand(command)
-            }
-        } else dacpClient.sendCommand(command)
+    fun sendRemoteCommand(command: String) = dacpClient.sendCommand(command)
+
+    /** The cast video this TV is playing itself, or null (mirroring, audio, photos, idle). */
+    fun urlVideoInfo(): PlaybackInfo? = urlVideoPlayer?.let { player ->
+        player.info() ?: PlaybackInfo(0.0, 0.0, 0.0, readyToPlay = false, seekable = false)
+    }
+
+    /** Pauses or resumes the cast video; null toggles. The sender is told through the usual events. */
+    fun setUrlVideoPaused(paused: Boolean?) {
+        val player = urlVideoPlayer ?: return
+        if (paused == null) player.togglePause() else player.setRate(if (paused) 0f else 1f)
+    }
+
+    fun seekUrlVideo(positionSec: Double) {
+        urlVideoPlayer?.seekFromRemote(positionSec)
     }
 
     /** True once a sender has advertised DACP reverse-control (so the TV remote can drive playback). */

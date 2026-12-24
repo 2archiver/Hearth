@@ -11,6 +11,9 @@
         <item name="android:colorPrimary">@color/accent_blue</item>
         <item name="android:colorPrimaryDark">@color/background_dark</item>
         <item name="android:colorAccent">@color/accent_blue</item>
+        <!-- AppCompat widgets (the Settings switches) read these, not the android: ones. -->
+        <item name="colorAccent">@color/accent_blue</item>
+        <item name="colorControlActivated">@color/accent_blue</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:statusBarColor">@color/background_dark</item>
@@ -49,6 +52,7 @@
     <style name="Theme.Hearth.Dialog" parent="Theme.AppCompat.Dialog.Alert">
         <item name="android:windowBackground">@color/background_surface</item>
         <item name="android:colorBackground">@color/background_surface</item>
+        <item name="colorBackgroundFloating">@color/background_surface</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="colorAccent">@color/accent_blue</item>

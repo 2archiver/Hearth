@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import android.view.View
@@ -20,10 +21,18 @@ import com.phairplay.service.PhairPlayService
 import com.phairplay.service.PhotoFrame
 import com.phairplay.service.ProtocolState
 import com.phairplay.service.ServiceController
+import com.phairplay.airplay.AirPlayPlaybackState
+import com.phairplay.airplay.AndroidMainLooperScheduler
 import com.phairplay.airplay.NowPlayingInfo
+import com.phairplay.airplay.PlaybackInfo
+import com.phairplay.airplay.RemoteTransport
+import com.phairplay.airplay.RemoteTransportTarget
+import com.phairplay.airplay.SkipPreview
+import com.phairplay.ui.ContentFrameRateMatcher
 import com.phairplay.ui.HomeFragment
 import com.phairplay.ui.NowPlayingScreen
 import com.phairplay.ui.PhotoScreen
+import com.phairplay.ui.PlaybackControlsView
 import com.phairplay.ui.SettingsFragment
 import com.phairplay.ui.StreamingScreen
 import kotlinx.coroutines.Job
@@ -58,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var streamingScreen: StreamingScreen
     private lateinit var photoScreen: PhotoScreen
     private lateinit var nowPlayingScreen: NowPlayingScreen
+    private lateinit var playbackControls: PlaybackControlsView
     private var service: PhairPlayService? = null
     private var isBound = false
     private var overlayJob: Job? = null
@@ -89,6 +99,19 @@ class MainActivity : AppCompatActivity() {
     }
     private var selectedNavIndex = 0
 
+    /** TV-remote keys while something is cast: this TV's own player, or the casting device. */
+    private val remoteTransport = RemoteTransport(
+        target = object : RemoteTransportTarget {
+            override fun videoInfo(): PlaybackInfo? = service?.urlVideoInfo()
+            override fun setVideoPaused(paused: Boolean?) { service?.setUrlVideoPaused(paused) }
+            override fun seekVideo(positionSec: Double) { service?.seekUrlVideo(positionSec) }
+            override fun sendToSender(command: String) { service?.sendAirPlayRemoteCommand(command) }
+            override fun showControls(skip: SkipPreview?) = playbackControls.showControls(skip)
+        },
+        scheduler = AndroidMainLooperScheduler(),
+        clockMillis = { SystemClock.uptimeMillis() },
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -114,6 +137,8 @@ class MainActivity : AppCompatActivity() {
         overlayJob?.cancel()
         overlayJob = null
         super.onStop()
+        remoteTransport.cancel()
+        playbackControls.hideAll()
         service?.setVideoSurfaceProvider { null }
         if (isBound) {
             unbindService(serviceConnection)
@@ -147,9 +172,13 @@ class MainActivity : AppCompatActivity() {
         streamingScreen = StreamingScreen(this)
         photoScreen = PhotoScreen(this)
         nowPlayingScreen = NowPlayingScreen(this)
+        streamingScreen.onContentFrameRate = ContentFrameRateMatcher(this)::onContentFrameRate
         streamingContainer.addView(streamingScreen)
         streamingContainer.addView(photoScreen)
         streamingContainer.addView(nowPlayingScreen)
+        playbackControls = PlaybackControlsView(this)
+        playbackControls.infoProvider = { service?.urlVideoInfo() }
+        streamingContainer.addView(playbackControls)
         photoScreen.visibility = View.GONE
         nowPlayingScreen.visibility = View.GONE
     }
@@ -175,7 +204,9 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) {
             when {
                 streamingContainer.visibility == View.VISIBLE -> {
-                    ServiceController.stop(this@MainActivity)
+                    // End this cast only. Stopping the receiver here used to take the TV out of the
+                    // AirPlay list until someone pressed Start again.
+                    service?.stopCurrentPlayback() ?: ServiceController.stopPlayback(this@MainActivity)
                     hideStreamingScreen()
                     navItemHome.requestFocus()
                 }
@@ -184,10 +215,9 @@ class MainActivity : AppCompatActivity() {
                     navItemHome.requestFocus()
                 }
                 !navItemHome.hasFocus() -> navItemHome.requestFocus()
-                else -> {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
+                // Leave like the Home button does. Finishing the Activity stopped the receiver, so
+                // the TV vanished from the AirPlay list until Hearth was opened again.
+                else -> moveTaskToBack(true)
             }
         }
     }
@@ -276,6 +306,7 @@ class MainActivity : AppCompatActivity() {
         nowPlayingScreen.clear()
         nowPlayingScreen.visibility = View.GONE
         streamingScreen.visibility = View.VISIBLE
+        playbackControls.hideAll()
         streamingContainer.keepScreenOn = false
         streamingContainer.visibility = View.GONE
     }
@@ -284,25 +315,22 @@ class MainActivity : AppCompatActivity() {
     fun getVideoSurface() = streamingScreen.getSurface()
 
     /**
-     * Routes TV-remote media keys to the AirPlay sender (DACP reverse control) while audio-only or a
-     * stream is showing — so the remote can play/pause/skip what the Mac/iPhone is streaming. Returns
-     * false for other keys so normal navigation is unaffected.
+     * Routes TV-remote keys to playback while something is cast: a cast video is controlled in this
+     * TV's own player, and mirroring or audio through the sender (DACP reverse control); see
+     * [RemoteTransport]. Other keys keep their normal navigation.
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val overlayActive = currentNowPlaying != null ||
             currentAirPlayState == ProtocolState.CONNECTED ||
             currentAppleCastingState == ProtocolState.CONNECTED
         if (overlayActive) {
-            val command = com.phairplay.airplay.AirPlayRemoteKeys.command(event.keyCode)
-            if (command != null || event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_STOP) {
-                // Intercept before a hidden, focused Home/Settings button can consume OK.
-                // One command per physical press, including remotes that repeat key-down.
-                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    if (event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_STOP) service?.stopCurrentPlayback()
-                    else service?.sendAirPlayRemoteCommand(command!!)
-                }
+            // Intercept before a hidden, focused Home/Settings button can consume OK.
+            val isDown = event.action == android.view.KeyEvent.ACTION_DOWN
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_STOP) {
+                if (isDown && event.repeatCount == 0) service?.stopCurrentPlayback()
                 return true
             }
+            if (remoteTransport.onKey(event.keyCode, isDown, event.repeatCount)) return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -361,6 +389,16 @@ class MainActivity : AppCompatActivity() {
                     currentPhotoFrame = frame
                     updateOverlay()
                 }
+            }
+            launch {
+                // Also show the bar when the iPhone pauses, or when playback stops to load.
+                svc.airPlayPlaybackState.collectLatest { state ->
+                    val visibleState = state == AirPlayPlaybackState.PAUSED || state == AirPlayPlaybackState.LOADING
+                    if (visibleState && svc.urlVideoInfo()?.readyToPlay == true) playbackControls.reveal()
+                }
+            }
+            launch {
+                svc.senderControlFailures.collect { playbackControls.showSenderControlFailed() }
             }
             launch {
                 svc.nowPlaying.collectLatest { info ->
