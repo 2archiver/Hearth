@@ -450,13 +450,26 @@ internal class ExoUrlVideoBackend(
         if (platform == null) player.clearVideoSurface() else player.setVideoSurface(platform)
     }
 
-    override fun seekTo(positionMs: Int) = seek(positionMs, SeekParameters.EXACT)
+    override fun seekTo(positionMs: Int) {
+        metrics.skip(System.nanoTime())
+        seek(positionMs, SeekParameters.EXACT)
+    }
 
-    override fun seekNear(positionMs: Int) = seek(positionMs, NEAR_KEYFRAME)
+    override fun seekNear(positionMs: Int) {
+        metrics.skip(System.nanoTime())
+        seek(positionMs, NEAR_KEYFRAME)
+    }
+
+    override fun startAt(positionMs: Int) {
+        metrics.startPosition(System.nanoTime())
+        seek(positionMs, SeekParameters.EXACT)
+    }
 
     private fun seek(positionMs: Int, parameters: SeekParameters) {
         player.setSeekParameters(parameters)
         player.seekTo(positionMs.coerceAtLeast(0).toLong())
+        if (!isBuffering) metrics.seekNeededNoLoading()
+        StreamStats.urlVideoSummary = metrics.summary(System.nanoTime())
     }
 
     override fun start() = player.play()

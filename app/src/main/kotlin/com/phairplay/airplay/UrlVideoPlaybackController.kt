@@ -56,6 +56,9 @@ internal interface UrlVideoBackend {
      * than decoding up to the exact millisecond. Sender seeks keep using the exact [seekTo].
      */
     fun seekNear(positionMs: Int) = seekTo(positionMs)
+
+    /** Moves to where the cast begins. Exact like [seekTo], but not a skip somebody made. */
+    fun startAt(positionMs: Int) = seekTo(positionMs)
     fun start()
     fun pause()
     val isPlaying: Boolean
@@ -167,6 +170,9 @@ internal class UrlVideoPlaybackController(
 
     @Volatile
     private var playbackSnapshot: PlaybackInfo? = null
+
+    private val skipLog = SkipLog { trace(it) }
+    private val finishSkipGroup = Runnable { skipLog.finishGroup() }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -338,7 +344,8 @@ internal class UrlVideoPlaybackController(
         val current = backend ?: return@onMain
         if (!prepared || !current.isSeekable || !positionSec.isFinite()) return@onMain
         val durationSec = current.durationMs.coerceAtLeast(0) / 1000.0
-        seekPrepared(current, (RemoteSkip.clamp(positionSec, durationSec) * 1000.0).toInt(), near = true)
+        val targetMs = (RemoteSkip.clamp(positionSec, durationSec) * 1000.0).toInt()
+        seekPrepared(current, targetMs, SkipSource.REMOTE)
     }
 
     fun scrub(positionSec: Double) = onMain {
@@ -350,13 +357,19 @@ internal class UrlVideoPlaybackController(
         if (!prepared) {
             pendingSeekMs = targetMs
         } else {
-            seekPrepared(current, targetMs, near = false)
+            seekPrepared(current, targetMs, SkipSource.SENDER)
         }
     }
 
-    private fun seekPrepared(current: UrlVideoBackend, targetMs: Int, near: Boolean) {
+    private fun seekPrepared(current: UrlVideoBackend, targetMs: Int, source: SkipSource) {
         runCatching {
-            if (near) current.seekNear(targetMs) else current.seekTo(targetMs)
+            skipLog.onSkip(source, fromMs = current.positionMs, toMs = targetMs)
+            scheduler.removeCallbacks(finishSkipGroup)
+            scheduler.postDelayed(finishSkipGroup, SkipLog.GROUP_IDLE_MS)
+            when (source) {
+                SkipSource.REMOTE -> current.seekNear(targetMs)
+                SkipSource.SENDER -> current.seekTo(targetMs)
+            }
             // Each seek starts its own buffering wait; a run of skips is not one long stall.
             bufferingStartedAtMillis = null
             publishSnapshot(current)
@@ -408,7 +421,7 @@ internal class UrlVideoPlaybackController(
                 startPosition * player.durationMs.coerceAtLeast(0)
             }
             val seekMs = pendingSeekMs ?: initialMs.toInt()
-            if (seekMs > 0) player.seekTo(seekMs)
+            if (seekMs > 0) player.startAt(seekMs)
             pendingSeekMs = null
         }.onFailure { fail(player, "initial seek", it) }
     }
@@ -539,6 +552,8 @@ internal class UrlVideoPlaybackController(
 
     private fun releaseMain() {
         scheduler.removeCallbacks(tick)
+        scheduler.removeCallbacks(finishSkipGroup)
+        skipLog.finishGroup()
         val old = backend
         backend = null // Invalidate callback closures before touching native resources.
         prepared = false

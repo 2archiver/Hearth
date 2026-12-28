@@ -555,6 +555,86 @@ class UrlVideoPlaybackControllerTest {
         assertTrue("A real stall still fails", backend.released)
     }
 
+    @Test
+    fun `a skip is logged with who made it and where it went`() {
+        val (fixture, _) = playing()
+        val remote = skipLines {
+            fixture.controller.seekFromRemote(22.0)
+            fixture.scheduler.runCurrent()
+            fixture.scheduler.advanceBy(SkipLog.GROUP_IDLE_MS)
+        }
+        assertEquals(listOf("Skip from the TV remote: 12s to 22s (+10s)"), remote)
+        val sender = skipLines {
+            fixture.controller.scrub(5.0)
+            fixture.scheduler.runCurrent()
+            fixture.scheduler.advanceBy(SkipLog.GROUP_IDLE_MS)
+        }
+        assertEquals(listOf("Skip from the sender: 22s to 5s (-17s)"), sender)
+    }
+
+    @Test
+    fun `a long run of skips takes two log lines`() {
+        val (fixture, backend) = playing()
+        val lines = skipLines {
+            repeat(200) {
+                fixture.controller.scrub(20.0 + it / 4.0)
+                fixture.scheduler.advanceBy(100)
+            }
+            fixture.scheduler.advanceBy(SkipLog.GROUP_IDLE_MS)
+        }
+        assertEquals(200, backend.seeks.size)
+        assertEquals(
+            listOf("Skip from the sender: 12s to 20s (+8s)", "199 more skips right after: now at 1m10s (+58s in all)"),
+            lines,
+        )
+    }
+
+    @Test
+    fun `ending the video closes a run of skips once`() {
+        val (fixture, _) = playing()
+        val lines = skipLines {
+            fixture.controller.seekFromRemote(22.0)
+            fixture.controller.seekFromRemote(32.0)
+            fixture.controller.release()
+            fixture.scheduler.runCurrent()
+            fixture.scheduler.advanceBy(SkipLog.GROUP_IDLE_MS)
+        }
+        assertEquals(
+            listOf("Skip from the TV remote: 12s to 22s (+10s)", "1 more skip right after: now at 32s (+20s in all)"),
+            lines,
+        )
+    }
+
+    @Test
+    fun `positions past an hour survive the privacy filter`() {
+        val lines = skipLines {
+            SkipLog { AirPlayTrace.record(it) }.onSkip(SkipSource.REMOTE, fromMs = 3_605_000, toMs = 7_384_000)
+        }
+        assertEquals(listOf("Skip from the TV remote: 1h00m05s to 2h03m04s (+1h02m59s)"), lines)
+    }
+
+    @Test
+    fun `the start position is not logged as a skip`() {
+        val lines = skipLines {
+            val fixture = Fixture { FakeSurfaces.one }
+            fixture.controller.play("https://media.example/video.mp4", 30.0, seconds = true)
+            fixture.scheduler.runCurrent()
+            fixture.controller.scrub(5.0)
+            fixture.scheduler.runCurrent()
+            fixture.factory.players.single().firePrepared()
+            fixture.scheduler.advanceBy(SkipLog.GROUP_IDLE_MS)
+            assertEquals(listOf(5_000), fixture.factory.players.single().starts)
+        }
+        assertEquals(emptyList<String>(), lines)
+    }
+
+    /** The skip lines that [block] adds to the trace, which feeds the activity log. */
+    private fun skipLines(block: () -> Unit): List<String> {
+        AirPlayTrace.clear()
+        block()
+        return AirPlayTrace.entries.value.map { it.message }.filter { "skip" in it.lowercase() }
+    }
+
     private object FakeSurfaces { val one = FakeSurface() }
 
     private class Fixture(surfaceProvider: () -> UrlVideoSurface?) {
@@ -684,6 +764,7 @@ class UrlVideoPlaybackControllerTest {
         override var positionMs: Int = 12_000
             private set
         val nearSeeks = mutableListOf<Int>()
+        val starts = mutableListOf<Int>()
 
         override fun setOnPreparedListener(listener: (() -> Unit)?) {
             preparedListener = listener
@@ -729,6 +810,11 @@ class UrlVideoPlaybackControllerTest {
         override fun seekTo(positionMs: Int) {
             seeks += positionMs
             this.positionMs = positionMs
+        }
+
+        override fun startAt(positionMs: Int) {
+            starts += positionMs
+            seekTo(positionMs)
         }
 
         override fun seekNear(positionMs: Int) {

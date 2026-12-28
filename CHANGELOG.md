@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.2] — skips no longer count as buffering in the Activity log
+
+### What changed
+
+For videos you cast from Safari, YouTube or Rumble:
+
+- **Skips are logged:** the Activity log now shows each skip, whether it came from the TV remote or the iPhone, and where it went, for example `Skip from the TV remote: 12m30s to 12m40s (+10s)`. A quick run of skips, or dragging the time bar on the iPhone, takes two lines instead of filling the log.
+- **Buffering means real stalls:** the summary at the end of a video counted the loading after every skip as buffering. It now lists skips and the time spent loading after them separately, so `rebuffers` and `buffering` only count times the video ran out by itself. Moving to the start position when a cast begins is no longer counted either.
+
+Playback itself is unchanged.
+
+### Good to know
+
+- Checked by automated tests. The new log lines still need checking with a cast to a real TV.
+- Install over your existing Hearth app to keep settings. This is the same **ARMv7 (32-bit)** Google TV build for Android TV 10 or newer, with the same package and signing certificate.
+
 ## [4.1] — pause, skip and scrub cast videos with the TV remote
 
 ### What changed
