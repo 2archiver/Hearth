@@ -26,6 +26,8 @@ class VideoDecoder(
     // Matches the real VideoDecoder API used by MirrorStreamServer (self-heal flag).
     var isHealthy = true
 
+    var renderOutput = true
+    fun moveTo(surface: Any?): Boolean = true
     fun initialize(sps: ByteArray, pps: ByteArray, width: Int, height: Int) {}
     fun decodeNalUnit(nalUnit: ByteArray, presentationTimeUs: Long = 0L, arrivalNanos: Long = 0L): Boolean = true
     internal fun latencySnapshot(): MirrorLatencyTracker.Snapshot? = null
