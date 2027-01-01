@@ -80,6 +80,13 @@ class VideoDecoder(
     var isHealthy = true
         private set
 
+    /** False while the TV screen is hidden: frames are still decoded, but not drawn. */
+    var renderOutput = true
+
+    /** Moves a running decoder to a new Surface, keeping its reference frames. */
+    fun moveTo(surface: Surface): Boolean =
+        isHealthy && runCatching { mediaCodec?.setOutputSurface(surface) ?: error("no codec") }.isSuccess
+
     /**
      * Initializes the MediaCodec decoder with the video stream parameters from the SDP.
      *
@@ -268,7 +275,7 @@ class VideoDecoder(
                 releasedOutputs++
                 // 4.0: every decoded frame is shown as soon as it is ready. The 3.9 Stable FPS
                 // playout buffer (Responsive/Balanced/Stable) added delay and has been removed.
-                codec.releaseOutputBuffer(outputBufferIndex, true)
+                codec.releaseOutputBuffer(outputBufferIndex, renderOutput)
             }
             outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, 0)
         }

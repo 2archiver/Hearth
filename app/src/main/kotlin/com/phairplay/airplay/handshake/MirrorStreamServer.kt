@@ -371,6 +371,7 @@ class MirrorStreamServer(
                     MirrorDecoderTuning.queueWaitMillis(decoder?.hasPendingOutput == true),
                 )
                 publishQueueStats()
+                decoder?.renderOutput = surfaceProvider() != null
                 if (frame == null) {
                     decoder?.drainOutput()
                     continue
@@ -398,6 +399,8 @@ class MirrorStreamServer(
         if (decoder != null && decoder?.isHealthy == true && lastDecoderConfig?.sameAs(config) == true &&
             currentSurface === configuredSurface
         ) return
+        // Screen hidden: keep the running decoder.
+        if (currentSurface == null && decoder?.isHealthy == true && lastDecoderConfig?.sameAs(config) == true) return
 
         lastDecoderConfig = MirrorCodecConfig(config.sps.copyOf(), config.pps.copyOf())
         val surface = if (currentSurface != null) currentSurface else awaitSurface()
@@ -447,8 +450,13 @@ class MirrorStreamServer(
 
     private fun decodeFrame(frame: MirrorQueuedFrame) {
         val liveSurface = surfaceProvider()
-        if (liveSurface !== configuredSurface) {
-            Logger.i("Mirror: surface ${if (liveSurface == null) "lost" else "changed"} — re-attaching decoder")
+        // No surface means Hearth is in the background. Keep the decoder: dropping it needs a new
+        // keyframe to recover, and the sender may not send one.
+        if (liveSurface != null && liveSurface !== configuredSurface && decoder?.moveTo(liveSurface) == true) {
+            configuredSurface = liveSurface
+        }
+        if (liveSurface != null && liveSurface !== configuredSurface) {
+            Logger.i("Mirror: surface changed — re-attaching decoder")
             requireRecoveryPoint()
             rebuildDecoder(liveSurface)
             if (!frame.isRecoveryPoint) {
